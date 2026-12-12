@@ -1,0 +1,157 @@
+"""Scripted G-Nome session for reaching any menu, mission or mode. Run through hidden_run.py only.
+
+Usage: python tools/script_probe.py <output> <script> [game args...]
+
+<script> is a file, or inline steps separated by ';'. Each step is "<seconds> <action> [args]",
+timed from when the game window first appears (not from launch, so a slow start under load
+does not shift input into the wrong screen):
+
+    3 key space           press and release a key (name or VK number)
+    5 down ctrl / up ctrl hold / release a key (the game polls held keys via GetKeyState)
+    6 type Redtop Trod    WM_CHAR for each character
+    8 click 163 455       left click at game coordinates (640x480, letterboxed like the window)
+    1 activate            WM_ACTIVATEAPP + WM_ACTIVATE (sent automatically at 1, 4 and 8 s)
+    9 shot menu           the game's composited 640x480 frame -> <output>/run/shot-<n>.bmp, n in order
+    60 end                stop (otherwise the session ends 5 s after the last step)
+
+Writes <output>/steps.json with what was sent when, and <output>/shots/<n>-<name>.png.
+Environment is passed through (GNOME_GPU3D, PRESENT_SHOT..., GNOME_USER_DATA defaults to
+<output>/profile).
+"""
+import ctypes as C
+from ctypes import wintypes as W
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from native_probe import windows  # noqa: E402
+
+U = C.WinDLL('user32', use_last_error=True)
+U.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+U.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+U.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+KEYS = {'space': 0x20, 'enter': 0x0D, 'return': 0x0D, 'esc': 0x1B, 'escape': 0x1B, 'tab': 0x09, 'back': 0x08,
+        'ctrl': 0x11, 'shift': 0x10, 'alt': 0x12, 'up': 0x26, 'down': 0x28, 'left': 0x25, 'right': 0x27,
+        'pause': 0x13, 'plus': 0x6B, 'minus': 0x6D, 'home': 0x24, 'end': 0x23, 'pgup': 0x21, 'pgdn': 0x22,
+        'insert': 0x2D, 'delete': 0x2E, **{f'f{n}': 0x6F + n for n in range(1, 13)}}
+
+
+def vk(name):
+    name = name.lower()
+    if name in KEYS: return KEYS[name]
+    if len(name) == 1: return ord(name.upper())
+    return int(name, 0)
+
+
+CHILD = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+U.EnumChildWindows.argtypes = [W.HWND, CHILD, W.LPARAM]
+
+
+def children(hwnd):
+    """Child controls of the game window (class, text, visible, client rect origin and size)."""
+    rows = []
+
+    @CHILD
+    def cb(child, _):
+        text = C.create_unicode_buffer(256); cls = C.create_unicode_buffer(128)
+        U.GetWindowTextW(child, text, 256); U.GetClassNameW(child, cls, 128)
+        r = W.RECT(); U.GetWindowRect(child, C.byref(r))
+        rows.append(f"{cls.value}:{text.value}:{'v' if U.IsWindowVisible(child) else 'h'}:{r.right - r.left}x{r.bottom - r.top}")
+        return True
+    U.EnumChildWindows(hwnd, cb, 0)
+    return rows
+
+
+def parse(text):
+    steps = []
+    for raw in text.replace('\n', ';').split(';'):
+        raw = raw.strip()
+        if not raw or raw.startswith('#'): continue
+        when, action, *rest = raw.split(' ', 2)
+        steps.append((float(when), action, rest[0] if rest else ''))
+    return sorted(steps, key=lambda s: s[0])
+
+
+def main():
+    if os.environ.get('GNOME_NATIVE_PROBE') != 'isolated':
+        raise SystemExit('Run via hidden_run with GNOME_NATIVE_PROBE=isolated')
+    root = Path(__file__).resolve().parents[1]
+    output = Path(sys.argv[1]).resolve(); output.mkdir(parents=True, exist_ok=True)
+    script = Path(sys.argv[2]).read_text(encoding='utf-8') if Path(sys.argv[2]).is_file() else sys.argv[2]
+    # Like native_probe: the game ignores the mouse until it is told it is the active app
+    # (WM_ACTIVATEAPP + WM_ACTIVATE); a hidden desktop never activates it by itself.
+    steps = parse('1 activate; 4 activate; 8 activate;' + script)
+    evidence = output / 'run'; evidence.mkdir(exist_ok=True)
+    cmd = [str(root / 'build/native-ninja/GNomeNative.exe'), '--game-dir', str(root / '.local/native-original'),
+           '--map-dir', str(root / '.local/rebased'), '--evidence', str(evidence), *sys.argv[3:]]
+    env = os.environ.copy(); env.setdefault('GNOME_USER_DATA', str(output / 'profile'))
+    log, shots = [], []
+    end = max((s[0] for s in steps), default=0) + 5
+    end = next((s[0] for s in steps if s[1] == 'end'), end)
+    with (output / 'native.log').open('w') as out:
+        proc = subprocess.Popen(cmd, cwd=root, stdout=out, stderr=out, env=env)
+        try:
+            start, hwnd, index = None, None, 0
+            deadline = time.monotonic() + 90
+            while proc.poll() is None and hwnd is None and time.monotonic() < deadline:
+                hwnd = next((r['hwnd'] for r in windows() if r['cls'] == 'VIEW_CLASS'), None)
+                time.sleep(0.1)
+            if hwnd is None: raise SystemExit('The game window never appeared.')
+            start = time.monotonic()
+
+            def post(message, wparam, lparam):
+                U.PostMessageW(hwnd, message, wparam, lparam)
+
+            def key(code, down):
+                post(0x8047, code, 1 if down else 0)
+                post(0x100 if down else 0x101, code, 1 if down else 0xC0000001)
+
+            while index < len(steps) and proc.poll() is None:
+                when, action, arg = steps[index]
+                now = time.monotonic() - start
+                if now < when:
+                    time.sleep(min(0.05, when - now)); continue
+                index += 1
+                if action == 'end': break
+                if action == 'activate': post(0x1C, 1, 0); post(0x06, 1, 0)
+                elif action == 'key': key(vk(arg), True); time.sleep(0.08); key(vk(arg), False)
+                elif action == 'down': key(vk(arg), True)
+                elif action == 'up': key(vk(arg), False)
+                elif action == 'type':
+                    for ch in arg: post(0x102, ord(ch), 1); time.sleep(0.03)
+                elif action == 'click':
+                    x, y = map(int, arg.split())
+                    r = W.RECT(); U.GetClientRect(hwnd, C.byref(r)); cw, ch = r.right, r.bottom
+                    scale = min(cw / 640, ch / 480)
+                    px = round((cw - 640 * scale) / 2 + x * scale); py = round((ch - 480 * scale) / 2 + y * scale)
+                    lp = (py << 16) | px
+                    post(0x200, 0, lp); post(0x201, 1, lp); time.sleep(0.05); post(0x202, 0, lp)
+                elif action == 'shot':
+                    shots.append(arg or str(len(shots))); post(0x8048, len(shots), 0)
+                else:
+                    raise SystemExit(f'Unknown action {action!r}')
+                log.append(dict(at=round(time.monotonic() - start, 2), planned=when, action=action, arg=arg,
+                                windows=sorted({f"{r['cls']}:{r['title']}" for r in windows() if r['cls'] not in ('IME', 'MSCTFIME UI', 'CiceroUIWndFrame')}),
+                                children=children(hwnd)))
+            while proc.poll() is None and time.monotonic() - start < end:
+                time.sleep(0.2)
+        finally:
+            (output / 'steps.json').write_text(json.dumps(log, indent=2))
+            if proc.poll() is None:
+                subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            proc.wait(timeout=10)
+    folder = output / 'shots'; folder.mkdir(exist_ok=True)
+    for n, name in enumerate(shots, 1):
+        bmp = evidence / f'phase-{n}.bmp'
+        if bmp.is_file(): Image.open(bmp).save(folder / f'{n:02d}-{name}.png')
+    print(json.dumps(dict(steps=len(log), shots=len(list(folder.glob('*.png'))), returncode=proc.returncode)))
+
+
+if __name__ == '__main__':
+    main()

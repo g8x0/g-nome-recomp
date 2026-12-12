@@ -1,0 +1,15 @@
+/G-Nome Disc Dump/
+/.local/
+/.tools/
+/generated/
+/build/
+/Game/
+/GNome.exe
+/GNome-HardwarePreview.exe
+/desktop/bin/
+/desktop/obj/
+__pycache__/
+
+# Stray probe output folders and local test artefacts
+/--help/
+*.bmp

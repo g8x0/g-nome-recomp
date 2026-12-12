@@ -1,0 +1,458 @@
+#include "env.h"
+/* Toolkit DirectDraw semantics are a memory interface only; D3D11 presents it.
+ * No system ddraw.dll, compatibility DLL, browser, or display-mode switching. */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdarg.h>
+#include <time.h>
+#include "native32.h"
+#include "win32hle.h"
+#include "present/present.h"
+#include "present/present_int.h"
+
+static struct { const char *name; recomp_func_t fn; uint32_t va; } methods[512];
+static int method_count;
+void (*hle_dd_primary_hook)(void);
+uint32_t (*hle_dd_qi_hook)(const uint8_t *);
+uint32_t (*hle_dd_surface_qi_hook)(uint32_t, const uint8_t *);
+static const char *evidence;
+static unsigned frames;
+static HWND game_window;
+static uint32_t frame_palette[256];
+static int in_present;
+static unsigned clump_draws;
+static unsigned camera_ends;
+void sub_1040BD60(void);
+void gnome_rw_palette(void) {
+    uint32_t start=MEM32(g_esp+4),count=MEM32(g_esp+8),entries=MEM32(g_esp+12);
+    sub_1040BD60();
+    if(evidence){uint32_t ctx=MEM32(0x104525D4);fprintf(stderr,"[rw-palette] first=%u count=%u input=%08X result=%u driver=%08X\n",start,count,entries,g_eax,ctx?MEM32(ctx+0x278):0);
+        if(entries&&count>0&&count<=256){char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\rw-palette-input.bin",evidence);FILE *f=fopen(path,"wb");if(f){fwrite((void*)(uintptr_t)entries,4,count,f);fclose(f);}}}
+}
+void sub_10103C7C(void);
+void gnome_texture_bitmap(void) {
+    uint32_t id=MEM32(g_esp+4),bm=MEM32(g_esp+8);
+    if(evidence&&id>=2482&&id<=2485&&bm){int w=MEM32(bm+8),h=MEM32(bm+12);uint32_t px=MEM32(bm+32),flags=MEM32(bm+16);
+        fprintf(stderr,"[rock-bitmap] id=%u bitmap=%08X %dx%d flags=%X pixels=%08X\n",id,bm,w,h,flags,px);
+        if(px&&w>0&&h>0&&w<=2048&&h<=2048){char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\rock-%u.bin",evidence,id);FILE *f=fopen(path,"wb");if(f){for(int y=0;y<h;y++)fwrite((void*)(uintptr_t)(px+((flags&0x40)?y:h-1-y)*w),1,w,f);fclose(f);}}
+    }
+    sub_10103C7C();
+    if(evidence&&id>=2482&&id<=2485&&g_eax){uint32_t r=MEM32(g_eax+0x14);if(r){fprintf(stderr,"[rock-raster] texture=%08X raster=%08X pixels=%08X %ux%ux%u pitch=%u flags=%08X\n",g_eax,r,MEM32(r),MEM32(r+4),MEM32(r+8),MEM32(r+12),MEM32(r+16),MEM32(r+40));
+        if(MEM32(r)&&MEM32(r+4)==128&&MEM32(r+8)==128&&MEM32(r+12)==8&&MEM32(r+16)>=128){char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\uploaded-rock-%u.bin",evidence,id);FILE *f=fopen(path,"wb");if(f){for(int y=0;y<128;y++)fwrite((void*)(uintptr_t)(MEM32(r)+y*MEM32(r+16)),1,128,f);fclose(f);}}}}
+}
+static int blittrace(void);
+extern unsigned gnome_present_index(void);
+static int retaining_world;
+void sub_1003CD49(void);
+void gnome_compose_background(void) {
+    if(blittrace()){uint32_t c=MEM32(0x10060428);fprintf(stderr,"[compose-bg] present=%u state=%u retain=%d ctx=%08X lock=%u bgmode=%08X/%08X/%08X dst=%08X\n",gnome_present_index(),MEM16(0x1013CF40),retaining_world,c,c?MEM32(c+0x18D0):0,c?MEM32(c+0x1418):0,c?MEM32(c+0x1410):0,c?MEM32(c+0x1414):0,MEM32(0x1013D3D8));}
+    if(blittrace()&&!retaining_world&&MEM16(0x1013CF40)==3){static int n;if(n++<4){fprintf(stderr,"[compose-bg] unretained in state 3: args %08X %08X caller-fn %08X\n",MEM32(g_esp+4),MEM32(g_esp+8),g_cur_func);native32_dump_icalls(16);}}
+    /* Keep the rendered world whenever the game composes its gameplay screen
+       (render state 3, or 1 between frames, once a world has been rendered; NOT 4:
+       the black world under PAUSE is original), not only inside RENDER's own
+       SpritePaintRect: a WM_PAINT repaint (window uncovered, alt-tab back) takes
+       the same compose path through BeginPaint and its background clear blanked
+       the windshield for one frame (HANDOFF "black windshield"). */
+    {uint32_t c=MEM32(0x10060428);
+     if(!retaining_world&&!getenv("GNOME_DIAGNOSTIC_CLEAR_WORLD")&&!getenv("GNOME_DIAGNOSTIC_PAINT_CLEAR")&&camera_ends&&(MEM16(0x1013CF40)==3||MEM16(0x1013CF40)==1)&&c&&c==MEM32(0x1013D3D4)&&MEM32(c+0x1414)==MEM32(0x1013D3D8)){g_esp+=12;return;}}
+    if(retaining_world){g_esp+=12;return;}
+    sub_1003CD49();
+}
+void sub_1003913D(void);
+void gnome_sprite_paint_rect(void) {
+    static DWORD last;
+    uint32_t ctx=MEM32(g_esp+4);int trace=evidence&&GetTickCount()-last>1500&&MEM16(0x1013CF40)==3;
+    if(trace){last=GetTickCount();fprintf(stderr,"[paint-world] ctx=%08X expected=%08X lock=%u mode=%u bg=%08X bitmap=%08X renderer_bitmap=%08X\n",ctx,MEM32(0x1013D3D4),MEM32(ctx+0x18E0),MEM32(ctx+0x18D0),MEM32(ctx+0x1410),MEM32(ctx+0x1414),MEM32(0x1013D3D8));}
+    int retain=!getenv("GNOME_DIAGNOSTIC_CLEAR_WORLD")&&MEM16(0x1013CF40)==3&&ctx==MEM32(0x1013D3D4)&&MEM32(ctx+0x1414)==MEM32(0x1013D3D8);
+    if(blittrace())fprintf(stderr,"[paint-rect] present=%u state=%u ctx=%08X expected=%08X bitmap=%08X renderer_bitmap=%08X retain=%d\n",gnome_present_index(),MEM16(0x1013CF40),ctx,MEM32(0x1013D3D4),MEM32(ctx+0x1414),MEM32(0x1013D3D8),retain);
+    if(retain)retaining_world++;
+    sub_1003913D();
+    if(retain)retaining_world--;
+}
+static void *watched_page;
+static DWORD watched_protection;
+static int watch_done;
+int gnome_graphics_watch(EXCEPTION_POINTERS *p) {
+    if(!watched_page||p->ExceptionRecord->ExceptionCode!=EXCEPTION_ACCESS_VIOLATION||p->ExceptionRecord->NumberParameters<2||p->ExceptionRecord->ExceptionInformation[0]!=1)return 0;
+    uintptr_t address=p->ExceptionRecord->ExceptionInformation[1];
+    if(address<(uintptr_t)watched_page||address>=(uintptr_t)watched_page+4096)return 0;
+    DWORD old;VirtualProtect(watched_page,4096,watched_protection,&old);watched_page=NULL;watch_done=1;
+    fprintf(stderr,"[raster-writer] address=%p pc=%p lifted=%08X\n",(void*)address,p->ExceptionRecord->ExceptionAddress,g_cur_func);native32_dump_icalls(12);return 1;
+}
+void sub_1040AC50(void);
+static void sync_renderer_palette(void) {
+    static uint32_t previous[256];uint32_t colors[256];
+    if(getenv("GNOME_DIAGNOSTIC_STALE_RW_PALETTE")||MEM16(0x1013CF40)!=3)return;
+    native32_system_palette(colors);if(!memcmp(previous+10,colors+10,236*4))return;
+    memcpy(previous,colors,sizeof previous);PALETTEENTRY entries[236];
+    for(int i=0;i<236;i++){uint32_t c=colors[i+10];entries[i].peRed=c>>16;entries[i].peGreen=c>>8;entries[i].peBlue=c;entries[i].peFlags=0;}
+    uint32_t regs[]={g_eax,g_ebx,g_ecx,g_edx,g_esi,g_edi,g_ebp,g_esp,g_flag_k,g_flag_a,g_flag_b,g_flag_cf,g_cur_func};
+    double fp[8];memcpy(fp,g_st,sizeof fp);int top=g_fp_top;uint16_t cw=g_fpu_cw;
+    uint32_t args[]={10,236,(uint32_t)(uintptr_t)entries,0};native32_call_guest(0x1040BD60,4,args);
+    if(evidence)fprintf(stderr,"[palette-sync] current emulated display palette -> RenderWare, result=%u\n",g_eax);
+    g_eax=regs[0];g_ebx=regs[1];g_ecx=regs[2];g_edx=regs[3];g_esi=regs[4];g_edi=regs[5];g_ebp=regs[6];g_esp=regs[7];g_flag_k=regs[8];g_flag_a=regs[9];g_flag_b=regs[10];g_flag_cf=regs[11];g_cur_func=regs[12];memcpy(g_st,fp,sizeof fp);g_fp_top=top;g_fpu_cw=cw;
+}
+/* GNOME_TRACE_CAMERA=1: one line per RenderWare camera begin/end/show with the
+   camera, render state and how much of its raster is non-zero (index 0 = black),
+   to find which call sequence produces a frame. */
+static int camtrace(void){static int on=-1;if(on<0)on=getenv("GNOME_TRACE_CAMERA")&&atoi(getenv("GNOME_TRACE_CAMERA"));return on;}
+static void camtrace_line(const char *what,uint32_t camera){
+    static DWORD t0;if(!t0)t0=GetTickCount();
+    uint32_t r=camera?MEM32(camera+0xF4):0,pixels=r?MEM32(r):0;int w=r?MEM32(r+4):0,h=r?MEM32(r+8):0,pitch=r?MEM32(r+16):0;unsigned nz=0,total=0;
+    int vw=camera?MEM32(camera+0x5C)-MEM32(camera+0x54):0,vh=camera?MEM32(camera+0x60)-MEM32(camera+0x58):0;if(vw>0&&vw<=w)w=vw;if(vh>0&&vh<=h)h=vh;
+    /* nonzero = palette index != 0; black = the system palette's colour is black
+       (a cleared raster may use a non-zero index that is black). */
+    uint32_t pal[256];native32_system_palette(pal);unsigned black=0;
+    if(pixels&&w>0&&h>0&&w<=2048&&h<=2048&&pitch>=w&&MEM32(r+12)==8)for(int y=0;y<h;y+=4)for(int x=0;x<w;x+=4){unsigned v=MEM8(pixels+y*pitch+x);total++;if(v)nz++;if((pal[v]&0xF8F8F8)==0)black++;}
+    extern unsigned gnome_present_index(void);
+    fprintf(stderr,"[cam] %lu present=%u %s camera=%08X main=%d state=%u raster=%08X pixels=%08X pitch=%d nonzero=%u/%u black=%u/%u\n",GetTickCount()-t0,gnome_present_index(),what,camera,camera==MEM32(0x1013CF58),MEM16(0x1013CF40),r,pixels,pitch,nz,total,black,total);
+}
+void gnome_begin_camera(void) {
+    uint32_t camera=MEM32(g_esp+4);static unsigned calls;
+    sync_renderer_palette();
+    if(camtrace())camtrace_line("begin-before",camera);
+    sub_1040AC50();
+    if(camtrace())camtrace_line("begin-after",camera);
+    extern void gnome_rw_gpu_begin(uint32_t camera);gnome_rw_gpu_begin(camera);
+    if(evidence&&calls++<8)fprintf(stderr,"[camera-begin] camera=%08X result=%08X state=%u error=%u/%u\n",camera,g_eax,MEM16(0x1013CF40),MEM32(0x104510A4),MEM32(0x10454ED0));
+}
+void sub_1040AC90(void);
+void gnome_end_camera(void) {
+    uint32_t camera=MEM32(g_esp+4);
+    static unsigned end_calls;
+    if(evidence&&end_calls++<8)fprintf(stderr,"[camera-end-call] camera=%08X state=%u\n",camera,MEM16(0x1013CF40));
+    sub_1040AC90();
+    if(camtrace())camtrace_line("end",camera);
+    extern void gnome_rw_gpu_end(void);gnome_rw_gpu_end();
+    camera_ends++;
+    if(getenv("GNOME_DIAGNOSTIC_WATCH")&&!watched_page&&!watch_done&&camera==MEM32(0x1013CF58)&&MEM16(0x1013CF40)==3){uint32_t raster=MEM32(camera+0xF4);if(raster&&MEM32(raster)){watched_page=(void*)(uintptr_t)((MEM32(raster)+100*MEM32(raster+16)+200)&~4095u);if(!VirtualProtect(watched_page,4096,PAGE_READONLY,&watched_protection))watched_page=NULL;}}
+    static DWORD last;
+    if(!evidence||!camera||GetTickCount()-last<1500)return;
+    last=GetTickCount();
+    uint32_t r=MEM32(camera+0xF4),pixels=r?MEM32(r):0;
+    int w=r?MEM32(r+4):0,h=r?MEM32(r+8):0,pitch=r?MEM32(r+16):0;
+    int vw=MEM32(camera+0x5C)-MEM32(camera+0x54),vh=MEM32(camera+0x60)-MEM32(camera+0x58);
+    if(vw>0&&vw<=w)w=vw;if(vh>0&&vh<=h)h=vh;
+    if(!pixels||w<1||h<1||w>2048||h>2048||pitch<w||MEM32(r+12)!=8)return;
+    unsigned histogram[256]={0};uint32_t pal[256],*rgb=malloc(w*h*4);native32_system_palette(pal);
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){unsigned v=MEM8(pixels+y*pitch+x);histogram[v]++;rgb[y*w+x]=pal[v];}
+    char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\end-camera.bmp",evidence);present_write_bmp(path,rgb,w,h,w*4);
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){unsigned v=MEM8(pixels+y*pitch+x);rgb[y*w+x]=v*0x010101;}
+    _snprintf(path,sizeof path,"%s\\end-camera-indices.bmp",evidence);present_write_bmp(path,rgb,w,h,w*4);free(rgb);
+    fprintf(stderr,"[end-camera] sequence=%u state=%u camera=%08X raster=%08X pixels=%08X %dx%d pitch=%d indices:",camera_ends,MEM16(0x1013CF40),camera,r,pixels,w,h,pitch);
+    for(int i=0;i<256;i++)if(histogram[i])fprintf(stderr," %d:%u",i,histogram[i]);fprintf(stderr,"\n");
+}
+void sub_104080B0(void);
+void gnome_render_clump(void) {clump_draws++;sub_104080B0();if(evidence&&clump_draws<5)fprintf(stderr,"[clump-return] result=%08X error=%u/%u\n",g_eax,MEM32(0x104510A4),MEM32(0x10454ED0));}
+static HDC WINAPI game_beginpaint(HWND w,PAINTSTRUCT *p) {
+    HDC dc=BeginPaint(w,p);
+    if(blittrace())fprintf(stderr,"[beginpaint] present=%u state=%u rc=%ld,%ld-%ld,%ld erase=%d\n",gnome_present_index(),MEM16(0x1013CF40),p->rcPaint.left,p->rcPaint.top,p->rcPaint.right,p->rcPaint.bottom,p->fErase);
+    if(dc&&getenv("NATIVE32_HEADLESS")){char cls[64];GetClassNameA(w,cls,sizeof cls);if(!strcmp(cls,"VIEW_CLASS"))SetRect(&p->rcPaint,0,0,640,480);}
+    return dc;
+}
+static BOOL WINAPI game_client_rect(HWND w,RECT *r) {
+    char cls[64];GetClassNameA(w,cls,sizeof cls);
+    if(!strcmp(cls,"VIEW_CLASS")){SetRect(r,0,0,640,480);return TRUE;}
+    return GetClientRect(w,r);
+}
+static int WINAPI game_metrics(int which) {
+    if(which==SM_CXSCREEN||which==SM_CXVIRTUALSCREEN)return 640;
+    if(which==SM_CYSCREEN||which==SM_CYVIRTUALSCREEN)return 480;
+    return GetSystemMetrics(which);
+}
+static void show_bitmap(HWND hwnd,const void *px,int w,int h,int bpp,int pitch,const RGBQUAD *pal,int topdown) {
+    static uint32_t *rgb;static size_t capacity;
+    if(!px||w<1||h<1||w>8192||h>8192)return;
+    if(capacity<(size_t)w*h){capacity=(size_t)w*h;rgb=realloc(rgb,capacity*4);if(!rgb)abort();}
+    for(int y=0;y<h;y++){
+        const uint8_t *row=(const uint8_t*)px+(topdown?y:h-1-y)*pitch;
+        for(int x=0;x<w;x++){
+            uint32_t c=0;
+            if(bpp==8){RGBQUAD p=pal[row[x]];c=((uint32_t)p.rgbRed<<16)|((uint32_t)p.rgbGreen<<8)|p.rgbBlue;}
+            else if(bpp==32)c=((const uint32_t*)row)[x]&0xFFFFFF;
+            else if(bpp==24)c=((uint32_t)row[x*3+2]<<16)|((uint32_t)row[x*3+1]<<8)|row[x*3];
+            else if(bpp==16){uint32_t v=((const uint16_t*)row)[x];c=(((v>>11)*255/31)<<16)|((((v>>5)&63)*255/63)<<8)|((v&31)*255/31);}
+            rgb[y*w+x]=c;
+        }
+    }
+    present_frame f={rgb,w,h,32,w*4,NULL,4,3};
+    game_window=hwnd;present_show(hwnd,&f);frames++;
+    if(evidence&&(frames<=3||frames==30||frames%60==0)){
+        char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\frame-%u.bmp",evidence,frames);present_write_bmp(path,rgb,w,h,w*4);
+        fprintf(stderr,"[frame] %u %dx%dx%d GDI-memory -> native D3D11 presenter\n",frames,w,h,bpp);
+    }
+}
+static HWND view_from_dc(HDC dc) {
+    HWND w=WindowFromDC(dc);char cls[64]={0};if(w)GetClassNameA(w,cls,sizeof cls);
+    return !strcmp(cls,"VIEW_CLASS")?w:NULL;
+}
+static HDC composite_dc;
+static void *composite_pixels;
+static int composite_dirty;
+static HDC composition(HDC destination) {
+    if(!composite_dc){BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=640;info.bmiHeader.biHeight=-480;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+        composite_dc=CreateCompatibleDC(NULL);HBITMAP bm=CreateDIBSection(composite_dc,&info,DIB_RGB_COLORS,&composite_pixels,NULL,0);if(!bm||!composite_pixels)abort();SelectObject(composite_dc,bm);}
+    HPALETTE pal=GetCurrentObject(destination,OBJ_PAL);if(pal){SelectPalette(composite_dc,pal,FALSE);RealizePalette(composite_dc);}
+    POINT point;SIZE extent;
+    SetMapMode(composite_dc,GetMapMode(destination));
+    if(GetWindowOrgEx(destination,&point))SetWindowOrgEx(composite_dc,point.x,point.y,NULL);
+    if(GetViewportOrgEx(destination,&point))SetViewportOrgEx(composite_dc,point.x,point.y,NULL);
+    if(GetWindowExtEx(destination,&extent))SetWindowExtEx(composite_dc,extent.cx,extent.cy,NULL);
+    if(GetViewportExtEx(destination,&extent))SetViewportExtEx(composite_dc,extent.cx,extent.cy,NULL);
+    return composite_dc;
+}
+int gnome_graphics_flush(void);
+static void show_composition(HWND hwnd) {game_window=hwnd;composite_dirty=1;if(getenv("GNOME_DIAGNOSTIC_IMMEDIATE_PRESENT"))gnome_graphics_flush();}
+int gnome_graphics_flush(void) {
+    if(!composite_dirty||!game_window)return 0;
+    composite_dirty=0;GdiFlush();show_bitmap(game_window,composite_pixels,640,480,32,640*4,NULL,1);
+    return 1;
+}
+void gnome_probe_capture(unsigned step) {
+    if(!evidence||!composite_pixels)return;GdiFlush();char path[MAX_PATH];
+    _snprintf(path,sizeof path,"%s\\phase-%u.bmp",evidence,step);present_write_bmp(path,composite_pixels,640,480,640*4);
+    FILETIME created,exited,kernel,user;ULARGE_INTEGER k,u;
+    if(GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user)){k.LowPart=kernel.dwLowDateTime;k.HighPart=kernel.dwHighDateTime;u.LowPart=user.dwLowDateTime;u.HighPart=user.dwHighDateTime;
+        fprintf(stderr,"[probe-phase] step=%u cpu_ms=%llu render_state=%u dplayx=%p\n",step,(k.QuadPart+u.QuadPart)/10000,MEM16(0x1013CF40),GetModuleHandleA("dplayx.dll"));}
+}
+static void bitmap_palette(HDC dc,const BITMAPINFO *info,UINT usage,RGBQUAD out[256]) {
+    memset(out,0,256*sizeof *out);
+    if(usage==DIB_PAL_COLORS){
+        PALETTEENTRY entries[256]={0};uint32_t fallback[256];native32_system_palette(fallback);
+        UINT n=GetPaletteEntries(GetCurrentObject(dc,OBJ_PAL),0,256,entries);
+        const WORD *indices=(const WORD*)info->bmiColors;
+        for(int i=0;i<256;i++){unsigned k=indices[i];if(k>=256)continue;
+            if(k<n){out[i].rgbRed=entries[k].peRed;out[i].rgbGreen=entries[k].peGreen;out[i].rgbBlue=entries[k].peBlue;}
+            else{out[i].rgbRed=(BYTE)(fallback[k]>>16);out[i].rgbGreen=(BYTE)(fallback[k]>>8);out[i].rgbBlue=(BYTE)fallback[k];}
+        }
+    }else memcpy(out,info->bmiColors,256*sizeof *out);
+}
+/* GNOME_TRACE_BLIT=1: every GDI blit the game makes, with the present it feeds
+   (GNOME_PRESENT_LOG numbering), the guest function making it, the render state,
+   and for 8-bit DIBs how much of the blitted rectangle is palette-black. */
+static int blittrace(void){static int on=-1;if(on<0)on=getenv("GNOME_TRACE_BLIT")&&atoi(getenv("GNOME_TRACE_BLIT"));return on;}
+static void blittrace_dib(const char *what,HDC dc,int x,int y,int w,int h,int sx,int sy,const void *bits,const BITMAPINFO *info,UINT usage){
+    extern unsigned gnome_present_index(void);
+    unsigned black=0,total=0;
+    if(bits&&info&&info->bmiHeader.biBitCount==8){
+        RGBQUAD pal[256];bitmap_palette(dc,info,usage,pal);int iw=info->bmiHeader.biWidth,ih=abs(info->bmiHeader.biHeight),pitch=(iw+3)&~3,bottom_up=info->bmiHeader.biHeight>0;
+        for(int yy=sy;yy<sy+h&&yy<ih;yy+=2)for(int xx=sx;xx<sx+w&&xx<iw;xx+=2){int row=bottom_up?ih-1-yy:yy;if(row<0)continue;RGBQUAD c=pal[((const BYTE*)bits)[row*pitch+xx]];total++;if(c.rgbRed<8&&c.rgbGreen<8&&c.rgbBlue<8)black++;}
+    }
+    fprintf(stderr,"[blit] tick=%lu present=%u %s thread=%lu fn=%08X state=%u camera_ends=%u dst=%d,%d %dx%d src=%d,%d bits=%p black=%u/%u",GetTickCount(),gnome_present_index(),what,GetCurrentThreadId(),g_cur_func,MEM16(0x1013CF40),camera_ends,x,y,w,h,sx,sy,bits,black,total);
+    /* Full-frame blits: the guest return addresses on the stack (dwords that point
+       into guest code: the EXE 0x401000-0x404FFF or a DLL 0x10001000-0x108FFFFF). */
+    if(w>=640&&h>=480){fprintf(stderr," stack:");unsigned found=0;
+        for(uint32_t a=g_esp;a<g_esp+0x400&&found<16;a+=4){uint32_t v=MEM32(a);if((v>=0x00401000&&v<0x00405000)||(v>=0x10001000&&v<0x10900000)){fprintf(stderr," %08X@+%X",v,a-g_esp);found++;}}}
+    fputc('\n',stderr);
+}
+static int dib_calls;
+static int WINAPI game_setdib(HDC dc,int x,int y,DWORD w,DWORD h,int sx,int sy,UINT start,UINT lines,const void *bits,const BITMAPINFO *info,UINT usage) {
+    HWND hwnd=view_from_dc(dc);
+    if(hwnd&&info&&info->bmiHeader.biBitCount==8&&info->bmiHeader.biWidth==640&&abs(info->bmiHeader.biHeight)==480){
+        POINT destination={x,y};
+        if(LPtoDP(dc,&destination,1)){extern void gnome_gpu_world_blit(int,int,int,int);gnome_gpu_world_blit(destination.x,destination.y,w,h);}
+    }
+    static DWORD last_source;
+    if(evidence&&info&&bits&&w==576&&h==270&&info->bmiHeader.biBitCount==8&&GetTickCount()-last_source>1500){
+        last_source=GetTickCount();int iw=info->bmiHeader.biWidth,ih=abs(info->bmiHeader.biHeight),pitch=(iw+3)&~3;RGBQUAD pal[256];bitmap_palette(dc,info,usage,pal);uint32_t *rgb=malloc(iw*ih*4);
+        fprintf(stderr,"[source-phase] camera_ends=%u source=%p center=%u state=%u caller=%08X\n",camera_ends,bits,((const BYTE*)bits)[200*pitch+320],MEM16(0x1013CF40),g_cur_func);
+        for(int yy=0;yy<ih;yy++)for(int xx=0;xx<iw;xx++){RGBQUAD c=pal[((const BYTE*)bits)[yy*pitch+xx]];rgb[yy*iw+xx]=((uint32_t)c.rgbRed<<16)|((uint32_t)c.rgbGreen<<8)|c.rgbBlue;}
+        char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\source-at-blit.bmp",evidence);present_write_bmp(path,rgb,iw,ih,iw*4);free(rgb);
+    }
+    if(blittrace())blittrace_dib("setdib",dc,x,y,(int)w,(int)h,sx,sy,bits,info,usage);
+    if(getenv("GNOME_NATIVE_PROBE")&&(dib_calls++<12||dib_calls%60==0)){POINT vo={0},wo={0};GetViewportOrgEx(dc,&vo);GetWindowOrgEx(dc,&wo);fprintf(stderr,"[setdib] hwnd=%p dc=%p input=%ldx%ld bpp=%u dst=%d,%d region=%lux%lu src=%d,%d start=%u lines=%u usage=%u origins=%ld,%ld/%ld,%ld bits=%p\n",hwnd,dc,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,info?info->bmiHeader.biBitCount:0,x,y,w,h,sx,sy,start,lines,usage,vo.x,vo.y,wo.x,wo.y,bits);}
+    if(hwnd&&!in_present&&info&&bits){in_present=1;int result=SetDIBitsToDevice(composition(dc),x,y,w,h,sx,sy,start,lines,bits,info,usage);show_composition(hwnd);in_present=0;return result;}
+    return SetDIBitsToDevice(dc,x,y,w,h,sx,sy,start,lines,bits,info,usage);
+}
+static BOOL WINAPI game_bitblt(HDC dc,int x,int y,int w,int h,HDC source,int sx,int sy,DWORD rop) {
+    HWND hwnd=view_from_dc(dc);
+    if(blittrace()){extern unsigned gnome_present_index(void);fprintf(stderr,"[blit] tick=%lu present=%u bitblt fn=%08X state=%u camera_ends=%u dst=%d,%d %dx%d src=%d,%d rop=%08lX\n",GetTickCount(),gnome_present_index(),g_cur_func,MEM16(0x1013CF40),camera_ends,x,y,w,h,sx,sy,rop);}
+    static int calls;if(getenv("GNOME_NATIVE_PROBE")&&calls++<12)fprintf(stderr,"[bitblt] hwnd=%p dc=%p region=%dx%d\n",hwnd,dc,w,h);
+    if(hwnd&&!in_present){
+        /* Compose into the frame (a HUD rectangle is often all that changed). */
+        in_present=1;BOOL result=BitBlt(composition(dc),x,y,w,h,source,sx,sy,rop);show_composition(hwnd);in_present=0;return result;
+    }
+    return BitBlt(dc,x,y,w,h,source,sx,sy,rop);
+}
+static int WINAPI game_stretchdib(HDC dc,int x,int y,int w,int h,int sx,int sy,int sw,int sh,const void *bits,const BITMAPINFO *info,UINT usage,DWORD rop) {
+    HWND hwnd=view_from_dc(dc);
+    /* SmackBufferBlit zero-extends signed 16-bit destination coordinates.
+     * The VM's centered DC needs the original negative logical positions. */
+    if(g_cur_func>=0x00500000&&g_cur_func<0x00520000){if(x>=32768&&x<=65535)x=(short)x;if(y>=32768&&y<=65535)y=(short)y;}
+    if(blittrace())blittrace_dib("stretchdib",dc,x,y,w,h,sx,sy,bits,info,usage);
+    static int calls;if(getenv("GNOME_NATIVE_PROBE")&&calls++<12)fprintf(stderr,"[stretchdib] fn=%08X hwnd=%p dc=%p input=%ldx%ld dst=%d,%d %dx%d src=%d,%d %dx%d\n",g_cur_func,hwnd,dc,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,x,y,w,h,sx,sy,sw,sh);
+    if(hwnd&&!in_present&&info){in_present=1;
+        int result=StretchDIBits(composition(dc),x,y,w,h,sx,sy,sw,sh,bits,info,usage,rop);show_composition(hwnd);in_present=0;return result;
+    }
+    return StretchDIBits(dc,x,y,w,h,sx,sy,sw,sh,bits,info,usage,rop);
+}
+static BOOL WINAPI game_stretchblt(HDC dc,int x,int y,int w,int h,HDC source,int sx,int sy,int sw,int sh,DWORD rop) {
+    HWND hwnd=view_from_dc(dc);static unsigned calls;
+    if(evidence&&calls++<16)fprintf(stderr,"[stretchblt] hwnd=%p dst=%d,%d %dx%d src=%d,%d %dx%d rop=%08lX\n",hwnd,x,y,w,h,sx,sy,sw,sh,rop);
+    if(hwnd&&!in_present){in_present=1;BOOL result=StretchBlt(composition(dc),x,y,w,h,source,sx,sy,sw,sh,rop);show_composition(hwnd);in_present=0;return result;}
+    return StretchBlt(dc,x,y,w,h,source,sx,sy,sw,sh,rop);
+}
+static int WINAPI game_getdibits(HDC dc,HBITMAP bm,UINT start,UINT lines,void *bits,BITMAPINFO *info,UINT usage) {
+    static unsigned calls;BITMAP source={0};GetObject(bm,sizeof source,&source);
+    if(evidence&&g_cur_func>=0x10500000&&g_cur_func<0x10900000&&calls++<60)fprintf(stderr,"[texture-getdibits] fn=%08X source=%ldx%ldx%u requested=%ldx%ldx%u start=%u lines=%u bits=%p usage=%u\n",g_cur_func,source.bmWidth,source.bmHeight,source.bmBitsPixel,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,info?info->bmiHeader.biBitCount:0,start,lines,bits,usage);
+    return GetDIBits(dc,bm,start,lines,bits,info,usage);
+}
+static LONG WINAPI game_getbitmapbits(HBITMAP bm,LONG bytes,void *bits) {
+    static unsigned calls;BITMAP source={0};GetObject(bm,sizeof source,&source);
+    if(evidence&&calls++<30)fprintf(stderr,"[texture-getbitmapbits] fn=%08X source=%ldx%ldx%u bytes=%ld\n",g_cur_func,source.bmWidth,source.bmHeight,source.bmBitsPixel,bytes);
+    return GetBitmapBits(bm,bytes,bits);
+}
+
+/* Called before the dispatch search on every uncached indirect call: the COM
+   methods live at 0x50001000 + 16*k (hle_com_vtable), so index, don't scan. */
+recomp_func_t gnome_graphics_lookup(uint32_t va) {
+    uint32_t k=(va-0x50001000u)/16;
+    return va>=0x50001000u&&(va&15)==0&&k<(uint32_t)method_count&&methods[k].va==va?methods[k].fn:NULL;
+}
+void *hle_alloc(uint32_t n) { void *p=calloc(1,n); if (!p) abort(); return p; }
+void hle_free(void *p) { free(p); }
+uint32_t hle_guest_strdup(const char *s) { char *p=hle_alloc((uint32_t)strlen(s)+1); strcpy(p,s); return hle_va(p); }
+uint32_t hle_ticks_ms(void) { return GetTickCount(); }
+void hle_fatal(const char *fmt, ...) { va_list a; va_start(a,fmt);vfprintf(stderr,fmt,a);va_end(a);abort(); }
+static __declspec(thread) int released;
+void hle_block_begin(void) { released=mach_release(); }
+void hle_block_end(void) { mach_reacquire(released); }
+uint32_t hle_call_guest(uint32_t va,int n,const uint32_t *a) { native32_call_guest(va,n,a);return g_eax; }
+static __declspec(thread) uint8_t scratch[65536];
+static __declspec(thread) uint32_t scratch_at;
+uint32_t hle_scratch_mark(void) { return scratch_at; }
+uint32_t hle_scratch(uint32_t n) { n=(n+15)&~15u;if(scratch_at+n>sizeof scratch)abort();uint32_t p=hle_va(scratch+scratch_at);memset(scratch+scratch_at,0,n);scratch_at+=n;return p; }
+void hle_scratch_release(uint32_t m) { scratch_at=m; }
+void hle_guid_string(const uint8_t *g,char *s) { sprintf(s,"{%08X}",*(const uint32_t*)g); }
+int hle_screen_desktop(int *w,int *h) { *w=GetSystemMetrics(SM_CXSCREEN);*h=GetSystemMetrics(SM_CYSCREEN);return 1; }
+void hle_set_screen_size(int w,int h) { (void)w;(void)h; }
+uint32_t hle_d3d_query(const uint8_t *iid) { (void)iid;return 0; }
+uint32_t hle_d3d_surface_query(uint32_t s,const uint8_t *iid) { (void)s;(void)iid;return 0; }
+
+uint32_t hle_com_vtable(const win32hle_shim *m) {
+    int n=0;while(m[n].name)n++;
+    uint32_t *vt=hle_alloc((n+1)*4);
+    for(int i=0;i<n;i++) {
+        int k=0;for(;k<method_count;k++)if(!strcmp(methods[k].name,m[i].name))break;
+        if(k==method_count){if(k>=256)abort();methods[k].name=m[i].name;methods[k].fn=m[i].fn;methods[k].va=0x50001000+k*16;native32_replace(methods[k].va,methods[k].fn);method_count++;}
+        vt[i]=methods[k].va;
+    }
+    return hle_va(vt);
+}
+uint32_t hle_com_vtable_ext(const win32hle_shim *a,const win32hle_shim *b) {
+    int n=0,m=0;while(a[n].name)n++;while(b[m].name)m++;
+    win32hle_shim *all=hle_alloc((n+m+1)*sizeof *all);memcpy(all,a,n*sizeof *all);memcpy(all+n,b,m*sizeof *all);
+    uint32_t out=hle_com_vtable(all);free(all);return out;
+}
+uint32_t hle_com_new(uint32_t vt,uint32_t size) { uint32_t *o=hle_alloc(size<8?8:size);o[0]=vt;o[1]=1;return hle_va(o); }
+void hle_com_free(uint32_t obj) { free(hle_ptr(obj)); }
+void hle_com_QueryInterface(void) { uint32_t o=A32(0);if(A32(2))MEM32(A32(2))=o;MEM32(o+4)++;RET(0,3); }
+void hle_com_AddRef(void) { RET(++MEM32(A32(0)+4),1); }
+
+typedef struct dc_record { struct dc_record *next;HDC dc;HBITMAP bm,old;void *dib;uint8_t *px;int w,h,pitch,bpp,stride; } dc_record;
+static dc_record *dcs;
+uint32_t hle_gdi_surface_dc(uint8_t *px,int w,int h,int pitch,int bpp) {
+    dc_record *d=calloc(1,sizeof *d);d->w=w;d->h=h;d->pitch=pitch;d->bpp=bpp;d->px=px;d->stride=((w*bpp+31)/32)*4;
+    struct {BITMAPINFOHEADER h;RGBQUAD pal[256];} info={0};
+    info.h.biSize=sizeof info.h;info.h.biWidth=w;info.h.biHeight=-h;info.h.biPlanes=1;info.h.biBitCount=(WORD)bpp;
+    uint32_t pal[256];native32_system_palette(pal);
+    for(int i=0;i<256;i++){info.pal[i].rgbRed=(BYTE)(pal[i]>>16);info.pal[i].rgbGreen=(BYTE)(pal[i]>>8);info.pal[i].rgbBlue=(BYTE)pal[i];}
+    if(bpp==16){info.h.biCompression=BI_BITFIELDS;((DWORD*)info.pal)[0]=0xF800;((DWORD*)info.pal)[1]=0x7E0;((DWORD*)info.pal)[2]=0x1F;}
+    d->dc=CreateCompatibleDC(NULL);d->bm=CreateDIBSection(d->dc,(BITMAPINFO*)&info,DIB_RGB_COLORS,&d->dib,NULL,0);d->old=SelectObject(d->dc,d->bm);
+    for(int y=0;y<h;y++)memcpy((uint8_t*)d->dib+y*d->stride,px+y*pitch,w*bpp/8);
+    d->next=dcs;dcs=d;return (uint32_t)(uintptr_t)d->dc;
+}
+void hle_gdi_release_dc(uint32_t dc) {
+    dc_record **pp=&dcs;while(*pp && (uint32_t)(uintptr_t)(*pp)->dc!=dc)pp=&(*pp)->next;
+    if(!*pp)return;dc_record *d=*pp;*pp=d->next;GdiFlush();
+    for(int y=0;y<d->h;y++)memcpy(d->px+y*d->pitch,(uint8_t*)d->dib+y*d->stride,d->w*d->bpp/8);
+    SelectObject(d->dc,d->old);DeleteObject(d->bm);DeleteDC(d->dc);free(d);
+}
+static BOOL CALLBACK find_window(HWND w,LPARAM unused) {
+    DWORD pid;char cls[64];GetWindowThreadProcessId(w,&pid);GetClassNameA(w,cls,sizeof cls);
+    if(pid==GetCurrentProcessId()&&!strcmp(cls,"VIEW_CLASS")){game_window=w;return FALSE;}return TRUE;
+}
+static void show_primary(void) {
+    if(in_present)return;in_present=1;
+    const uint8_t *px;const uint32_t *pal;int w,h,pitch,bpp;unsigned seq;
+    if(hle_dd_frame(&px,&w,&h,&pitch,&bpp,&pal,&seq)) {
+        for(int i=0;i<256;i++){uint32_t c=pal?pal[i]:0;frame_palette[i]=((c&255)<<16)|(c&0xFF00)|((c>>16)&255);}
+        present_frame f={px,w,h,bpp,pitch,frame_palette,4,3};
+        if(!game_window)EnumWindows(find_window,0);
+        if(game_window)present_show(game_window,&f);
+        frames++;
+        if(evidence && (frames==1||frames==30||frames==120||frames==300)) {
+            char file[MAX_PATH];_snprintf(file,sizeof file,"%s\\frame-%u.bmp",evidence,frames);
+            const uint32_t *x=present_xrgb(&f);if(x)present_write_bmp(file,x,w,h,w*4);
+            fprintf(stderr,"[frame] %u %dx%dx%d -> native D3D11 presenter\n",frames,w,h,bpp);
+        }
+    }
+    in_present=0;
+}
+present_hooks present_title={.name="G-Nome Static Recomp",.section="display",.scale=PRESENT_SHARP,.game_keys=PRESENT_KEY_F9|PRESENT_KEY_F12};
+void gnome_graphics_init(const char *out) { evidence=out;hle_dd_primary_hook=show_primary;present_dpi_aware();native32_redirect("BitBlt",game_bitblt);native32_redirect("StretchBlt",game_stretchblt);native32_redirect("StretchDIBits",game_stretchdib);native32_redirect("SetDIBitsToDevice",game_setdib);native32_redirect("GetDIBits",game_getdibits);native32_redirect("GetBitmapBits",game_getbitmapbits);native32_redirect("BeginPaint",game_beginpaint);native32_redirect("GetClientRect",game_client_rect);native32_redirect("GetSystemMetrics",game_metrics); }
+void gnome_ddraw_create(void) { win32hle_ddraw[0].fn(); }
+static void capture_dd(void *surface,int version) {
+    static unsigned count;
+    if(!evidence)return;
+    void **vt=*(void***)surface;
+    typedef HRESULT(WINAPI *lock_fn)(void*,RECT*,void*,DWORD,HANDLE);
+    typedef HRESULT(WINAPI *unlock_fn)(void*,void*);
+    typedef HRESULT(WINAPI *palette_fn)(void*,void**);
+    typedef HRESULT(WINAPI *entries_fn)(void*,DWORD,DWORD,DWORD,PALETTEENTRY*);
+    uint32_t desc[32]={0};desc[0]=version>=4?124:108;
+    if(((lock_fn)vt[25])(surface,NULL,desc,1|0x10,NULL)<0)return;
+    int w=desc[3],h=desc[2],pitch=desc[4],bpp=desc[21];const uint8_t *px=(const uint8_t*)(uintptr_t)desc[9];
+    if(px&&w>0&&h>0&&w<=4096&&h<=4096&&bpp==8){
+        uint32_t pal[256];native32_system_palette(pal);void *p=NULL;
+        if(((palette_fn)vt[20])(surface,&p)>=0&&p){PALETTEENTRY e[256]={0};void **pv=*(void***)p;if(((entries_fn)pv[4])(p,0,0,256,e)>=0)for(int i=0;i<256;i++)pal[i]=((uint32_t)e[i].peRed<<16)|((uint32_t)e[i].peGreen<<8)|e[i].peBlue;typedef ULONG(WINAPI *release_fn)(void*);((release_fn)pv[2])(p);}
+        uint32_t *rgb=malloc(w*h*4);for(int y=0;y<h;y++)for(int x=0;x<w;x++)rgb[y*w+x]=pal[px[y*pitch+x]];
+        count++;if(count<100||count%60==0){char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\diagnostic-dd-%u.bmp",evidence,count);present_write_bmp(path,rgb,w,h,w*4);}free(rgb);
+    }
+    ((unlock_fn)vt[32])(surface,NULL);
+}
+void gnome_diagnostic_graphics(const char *out) { evidence=out;native32_on_present(capture_dd);fprintf(stderr,"[diagnostic] system DirectDraw baseline only; not the modern delivery path\n"); }
+void gnome_capture_scene(void) {
+    static DWORD last;
+    if(!evidence||GetTickCount()-last<1000)return;
+    last=GetTickCount();
+    if(MEM16(0x1013CF40)!=1)return;
+    uint32_t camera=MEM32(0x1013CF58);if(!camera)return;
+    uint32_t raster=MEM32(camera+0xF4);if(!raster)return;
+    int w=MEM32(raster+4),h=MEM32(raster+8),bpp=MEM32(raster+12),pitch=MEM32(raster+16);
+    int vw=MEM32(camera+0x5C)-MEM32(camera+0x54),vh=MEM32(camera+0x60)-MEM32(camera+0x58);
+    if(vw>0&&vw<=w)w=vw;if(vh>0&&vh<=h)h=vh;
+    uint32_t pixels=MEM32(raster);
+    uint32_t rwctx=MEM32(0x104525D4);
+    fprintf(stderr,"[render-targets] begin=%08X end=%08X raster-param=%08X driver-begin=%08X dplayx=%p\n",MEM32(0x10141274),MEM32(0x10141354),MEM32(0x10141984),rwctx?MEM32(rwctx+0x34):0,GetModuleHandleA("dplayx.dll"));
+    fprintf(stderr,"[scene-raster] camera=%08X raster=%08X pixels=%08X %dx%dx%d pitch=%d clump_draws=%u viewport=%d,%d,%d,%d objects=%u\n",camera,raster,pixels,w,h,bpp,pitch,clump_draws,(int)MEM32(camera+0x54),(int)MEM32(camera+0x58),(int)MEM32(camera+0x5C),(int)MEM32(camera+0x60),MEM32(0x10140268));
+    if(!pixels||w<=0||h<=0||w>2048||h>2048||bpp!=8||pitch<w)return;
+    uint32_t pal[256];native32_system_palette(pal);uint32_t *rgb=malloc(w*h*4);
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++)rgb[y*w+x]=pal[MEM8(pixels+y*pitch+x)];
+    char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\scene-raster.bmp",evidence);present_write_bmp(path,rgb,w,h,w*4);free(rgb);
+    rgb=malloc(w*h*4);unsigned counts[256]={0};
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){unsigned v=MEM8(pixels+y*pitch+x);counts[v]++;rgb[y*w+x]=v*0x010101;}
+    _snprintf(path,sizeof path,"%s\\scene-indices.bmp",evidence);present_write_bmp(path,rgb,w,h,w*4);free(rgb);
+    fprintf(stderr,"[scene-indices]");for(int i=0;i<256;i++)if(counts[i])fprintf(stderr," %d:%u",i,counts[i]);fprintf(stderr,"\n");
+}
+void sub_1040ACE0(void);
+void gnome_show_camera(void) {
+    static unsigned calls;
+    uint32_t camera=MEM32(g_esp+4);
+    if(evidence&&camera&&++calls%30==1){
+        for(int slot=0xF4;slot<=0xF8;slot+=4){uint32_t r=MEM32(camera+slot);if(!r)continue;
+            int w=MEM32(r+4),h=MEM32(r+8),bpp=MEM32(r+12),pitch=MEM32(r+16);uint32_t pixels=MEM32(r);
+            if(!pixels||w<1||h<1||w>2048||h>2048||bpp!=8||pitch<w)continue;
+            uint32_t pal[256];native32_system_palette(pal);uint32_t *rgb=malloc(w*h*4);unsigned nonzero=0;
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++){unsigned v=MEM8(pixels+y*pitch+x);rgb[y*w+x]=pal[v];if(v)nonzero++;}
+            char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\camera-before-show-%X.bmp",evidence,slot);present_write_bmp(path,rgb,w,h,w*4);free(rgb);
+            fprintf(stderr,"[camera-show] %u slot=%X camera=%08X raster=%08X %dx%dx%d nonzero=%u\n",calls,slot,camera,r,w,h,bpp,nonzero);
+        }
+    }
+    if(camtrace())camtrace_line("show",camera);
+    sub_1040ACE0();
+}
+
+static int portable_nanosleep(const struct timespec *ts,struct timespec *rem) { (void)rem;Sleep((DWORD)(ts->tv_sec*1000+ts->tv_nsec/1000000));return 0; }
+#define nanosleep portable_nanosleep
+#include "../.tools/pcrecomp/runtime/win32hle/ddraw.c"
