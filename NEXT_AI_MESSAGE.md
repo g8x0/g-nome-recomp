@@ -1,5 +1,7 @@
 # Message for the next AI
 
+**Session 6 (2026-12-12, complete):** all 22 missions and 3 training missions reach play on both renderers, with 0 fallbacks and 0 faults (`COVERAGE.md`, `tools/mission_run.py`). The intro-movie skip was the harness's Space timing, now fixed. The game manual is in Companion. Open: the Pre-Briefing row's LAUNCH does nothing (probably by design, unverified). Next candidates: play missions to their end, completion and saves in later chapters, and multiplayer (see MULTIPLAYER.md, the other session's work). See HANDOFF "Claude session 6".
+
 **Session 5 (2026-12-12, complete):** Codex-workaround audit + perf work (game-thread CPU/frame 18.4 -> ~9 ms, lifted code /O2 by default), harness process leak fixed, texture modding for Hardware 3D (export + replacement packs, Companion options, `TEXTURE_MODDING.md`). Package bundle `3451a9eb7ba2ffdb3ec4a428`, gates pass, combat-tested. See HANDOFF "Claude session 5".
 
 **Session 4 update (2026-12-12):** `tools/frame_gate.py` (present-log regression gate; run `gate` on an IDLE machine, exit 3 = inconclusive) and the playtest recorder (`native/playtest.c`, Companion Diagnostics) are in; see HANDOFF.md "Claude session 4". The one-frame black windshield the gate found (WM_PAINT repaint clearing the world bitmap; alt-tab back reproduced it) is FIXED in `gnome_compose_background`; the gate now fails on any gameplay dark flash.

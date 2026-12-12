@@ -10,6 +10,7 @@ does not shift input into the wrong screen):
     5 down ctrl / up ctrl hold / release a key (the game polls held keys via GetKeyState)
     6 type Redtop Trod    WM_CHAR for each character
     8 click 163 455       left click at game coordinates (640x480, letterboxed like the window)
+    8 dclick 163 455      double click there
     1 activate            WM_ACTIVATEAPP + WM_ACTIVATE (sent automatically at 1, 4 and 8 s)
     9 shot menu           the game's composited 640x480 frame -> <output>/run/shot-<n>.bmp, n in order
     60 end                stop (otherwise the session ends 5 s after the last step)
@@ -68,6 +69,34 @@ def children(hwnd):
     return rows
 
 
+def owner(hwnd):
+    """The process that owns a window: with two games on one desktop (multiplayer tests), each
+    session must drive its own."""
+    pid = W.DWORD(); U.GetWindowThreadProcessId(W.HWND(hwnd), C.byref(pid)); return pid.value
+
+
+class ENTRY(C.Structure):
+    _fields_ = [('size', W.DWORD), ('usage', W.DWORD), ('pid', W.DWORD), ('heap', C.c_size_t), ('module', W.DWORD),
+                ('threads', W.DWORD), ('parent', W.DWORD), ('prio', C.c_long), ('flags', W.DWORD), ('exe', W.WCHAR * 260)]
+
+
+def tree(root):
+    """root and every process descended from it (the game window lives in a child process)."""
+    K = C.WinDLL('kernel32', use_last_error=True)
+    K.CreateToolhelp32Snapshot.restype = W.HANDLE
+    snap = K.CreateToolhelp32Snapshot(2, 0); links = []
+    e = ENTRY(); e.size = C.sizeof(ENTRY); ok = K.Process32FirstW(snap, C.byref(e))
+    while ok:
+        links.append((e.pid, e.parent)); ok = K.Process32NextW(snap, C.byref(e))
+    K.CloseHandle(snap)
+    found = {root}; grew = True
+    while grew:
+        grew = False
+        for pid, parent in links:
+            if parent in found and pid not in found: found.add(pid); grew = True
+    return found
+
+
 def parse(text):
     steps = []
     for raw in text.replace('\n', ';').split(';'):
@@ -88,19 +117,20 @@ def main():
     # (WM_ACTIVATEAPP + WM_ACTIVATE); a hidden desktop never activates it by itself.
     steps = parse('1 activate; 4 activate; 8 activate;' + script)
     evidence = output / 'run'; evidence.mkdir(exist_ok=True)
-    cmd = [str(root / 'build/native-ninja/GNomeNative.exe'), '--game-dir', str(root / '.local/native-original'),
+    cmd = [os.environ.get('GNOME_PROBE_EXE') or str(root / 'build/native-ninja/GNomeNative.exe'), '--game-dir', str(root / '.local/native-original'),
            '--map-dir', str(root / '.local/rebased'), '--evidence', str(evidence), *sys.argv[3:]]
     env = os.environ.copy(); env.setdefault('GNOME_USER_DATA', str(output / 'profile'))
     log, shots = [], []
     end = max((s[0] for s in steps), default=0) + 5
     end = next((s[0] for s in steps if s[1] == 'end'), end)
+    alive = False
     with (output / 'native.log').open('w') as out:
         proc = subprocess.Popen(cmd, cwd=root, stdout=out, stderr=out, env=env)
         try:
             start, hwnd, index = None, None, 0
             deadline = time.monotonic() + 90
             while proc.poll() is None and hwnd is None and time.monotonic() < deadline:
-                hwnd = next((r['hwnd'] for r in windows() if r['cls'] == 'VIEW_CLASS'), None)
+                hwnd = next((r['hwnd'] for r in windows() if r['cls'] == 'VIEW_CLASS' and owner(r['hwnd']) in tree(proc.pid)), None)
                 time.sleep(0.1)
             if hwnd is None: raise SystemExit('The game window never appeared.')
             start = time.monotonic()
@@ -125,24 +155,27 @@ def main():
                 elif action == 'up': key(vk(arg), False)
                 elif action == 'type':
                     for ch in arg: post(0x102, ord(ch), 1); time.sleep(0.03)
-                elif action == 'click':
+                elif action in ('click', 'dclick'):
                     x, y = map(int, arg.split())
                     r = W.RECT(); U.GetClientRect(hwnd, C.byref(r)); cw, ch = r.right, r.bottom
                     scale = min(cw / 640, ch / 480)
                     px = round((cw - 640 * scale) / 2 + x * scale); py = round((ch - 480 * scale) / 2 + y * scale)
                     lp = (py << 16) | px
                     post(0x200, 0, lp); post(0x201, 1, lp); time.sleep(0.05); post(0x202, 0, lp)
+                    if action == 'dclick':   # as Windows sends one: down, up, WM_LBUTTONDBLCLK, up
+                        time.sleep(0.05); post(0x203, 1, lp); time.sleep(0.05); post(0x202, 0, lp)
                 elif action == 'shot':
                     shots.append(arg or str(len(shots))); post(0x8048, len(shots), 0)
                 else:
                     raise SystemExit(f'Unknown action {action!r}')
-                log.append(dict(at=round(time.monotonic() - start, 2), planned=when, action=action, arg=arg,
+                log.append(dict(at=round(time.monotonic() - start, 2), tick=C.windll.kernel32.GetTickCount(), planned=when, action=action, arg=arg,
                                 windows=sorted({f"{r['cls']}:{r['title']}" for r in windows() if r['cls'] not in ('IME', 'MSCTFIME UI', 'CiceroUIWndFrame')}),
                                 children=children(hwnd)))
             while proc.poll() is None and time.monotonic() - start < end:
                 time.sleep(0.2)
         finally:
             (output / 'steps.json').write_text(json.dumps(log, indent=2))
+            alive = proc.poll() is None   # still running when the script ended (exit code 1 below is then our taskkill)
             if proc.poll() is None:
                 subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             proc.wait(timeout=10)
@@ -150,7 +183,7 @@ def main():
     for n, name in enumerate(shots, 1):
         bmp = evidence / f'phase-{n}.bmp'
         if bmp.is_file(): Image.open(bmp).save(folder / f'{n:02d}-{name}.png')
-    print(json.dumps(dict(steps=len(log), shots=len(list(folder.glob('*.png'))), returncode=proc.returncode)))
+    print(json.dumps(dict(steps=len(log), shots=len(list(folder.glob('*.png'))), returncode=proc.returncode, ran_to_end=alive)))
 
 
 if __name__ == '__main__':

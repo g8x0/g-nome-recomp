@@ -31,12 +31,22 @@ MISSIONS = ['Pre-Briefing',
             '3-1 Scorp Crossing', '3-2 CommArray at Ur-Kinsk', '3-3 Raid on Ur-Ulit', '3-4 Ur-Alr', '3-5 Ion-Strike',
             '4-1 Captured!', '4-2 Scorp Defense', '4-3 War Zone', '4-4 General Delivery',
             "4-5 Sheridan's Lair", '4-6 Mano-a-Mano']
+TRAINING = ['T1 HAWC Refresher', 'T2 Advanced HAWC', 'T3 G-Nome Tactics']   # GAME > NEW > TRAINING, no cheat
 VISIBLE = 8          # rows the list shows
 ROW0, ROW_STEP, ROW_X = 146, 20, 330
 DOWN_ARROW = (450, 298)
 
 
+def training_script(n, play):
+    """Training items start play directly when clicked (no briefing, no LAUNCH)."""
+    s = ['3 key space', '5 key n', '7.5 click 163 455', '9 click 42 165', '11.5 click 600 207', f'13.5 click 320 {161 + 50 * n}']
+    return s, 13.5
+
+
 def script(index, play):
+    if index >= len(MISSIONS):
+        s, launch = training_script(index - len(MISSIONS), play)
+        return finish(s, launch, play)
     s = ['3 key space', '5 key n', '5.5 down ctrl', '5.7 key f1', '6 up ctrl', '6.3 type Redtop Trod', '7.3 key enter',
          '8 click 163 455', '9.5 click 42 165', '11.5 click 600 250']
     t = 13.0
@@ -47,8 +57,11 @@ def script(index, play):
     s.append(f'{t:.1f} click {ROW_X} {ROW0 + ROW_STEP * (index - scroll)}')
     t += 3.5; s.append(f'{t:.1f} key enter')
     t += 3.0; s.append(f'{t:.1f} click 600 165')     # LAUNCH
-    launch = t
-    t += 10                                           # LOADING MISSION
+    return finish(s, t, play)
+
+
+def finish(s, launch, play):
+    t = launch + 10                                           # LOADING MISSION
     s += [f'{t:.1f} down plus', f'{t + 3:.1f} up plus']
     k = t + 4
     while k < t + play - 2:
@@ -91,14 +104,16 @@ def main():
     ap.add_argument('--play', type=float, default=45); ap.add_argument('--missions', default='all')
     a = ap.parse_args()
     out = Path(a.output).resolve(); out.mkdir(parents=True, exist_ok=True)
-    if a.missions == 'all': picks = list(range(len(MISSIONS)))
+    names = MISSIONS + TRAINING
+    if a.missions == 'all': picks = list(range(len(names)))
+    elif a.missions == 'training': picks = list(range(len(MISSIONS), len(names)))
     else:
         picks = []
         for m in a.missions.split(','):
-            picks.append(int(m) if m.isdigit() else next(i for i, n in enumerate(MISSIONS) if n.split()[0] == m))
+            picks.append(int(m) if m.isdigit() else next(i for i, n in enumerate(names) if n.split()[0] == m))
     results = []
     for index in picks:
-        name = MISSIONS[index]; tag = f'{index:02d}-{name.split()[0]}'
+        name = names[index]; tag = f'{index:02d}-{name.split()[0]}'
         folder = out / tag
         if folder.exists(): raise SystemExit(f'{folder} exists; use a new output folder')
         folder.mkdir(); (folder / 'shots').mkdir()
