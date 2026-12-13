@@ -32,7 +32,7 @@
 **Plays better**
 - Xbox-style controller support, with optional inverted aim.
 - Native audio through XAudio2, with music volume separate from effects and dialogue.
-- Saves and settings live in `%LOCALAPPDATA%\GNomeStatic`, away from the game files. The launcher's **Save folder** setting can put your saves, their names and your campaign progress anywhere instead, such as a OneDrive or Dropbox folder to share them between PCs.
+- Saves, settings and logs live in a `GNome Data` folder next to `GNome.exe`, so the whole thing can sit on any drive or be backed up in one go. The launcher's **Save folder** setting can put your saves, their names and your campaign progress anywhere instead, such as a OneDrive or Dropbox folder to share them between PCs.
 
 **Multiplayer is back**
 - The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Up to three players have been tested so far.
@@ -110,7 +110,7 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **Antivirus.** A few antivirus programs flag new, unsigned games. If yours quarantines `GNome.exe` or `GNomeNative.exe`, restore it, allow it, and tell us in an issue.
 - **Music.** The soundtrack is CD audio. It's copied from a real CD in a drive or a `.cue` dump. A lone `.iso` or mounted image has no music; the game plays fine without it, just silently. Run *Game setup* again later to add it.
 - **Multiplayer.** When you host, Windows Firewall may ask about `GNomeNative.exe`: click **Allow** (Private networks is enough on a LAN). See [MULTIPLAYER.md](MULTIPLAYER.md).
-- **Where things are.** Settings, saves, logs and the copied game files live in `%LOCALAPPDATA%\GNomeStatic`. Saves can go anywhere you like: *Saves > Save folder*.
+- **Where things are.** Everything (the game files copied from your CD, saves, settings, logs) goes in a **`GNome Data`** folder right next to `GNome.exe`. Keep the two together. If that folder can't be written (for example under Program Files), it uses `%LOCALAPPDATA%\GNomeStatic` instead. Saves can also go anywhere you like: *Saves > Save folder*.
 - **It's a beta.** Expect bugs, and please report them.
 
 ### Building it yourself

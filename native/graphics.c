@@ -189,17 +189,67 @@ static HWND view_from_dc(HDC dc) {
 static HDC composite_dc;
 static void *composite_pixels;
 static int composite_dirty;
+static void copy_mapping(HDC target,HDC destination);
 static HDC composition(HDC destination) {
     if(!composite_dc){BITMAPINFO info={0};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=640;info.bmiHeader.biHeight=-480;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
         composite_dc=CreateCompatibleDC(NULL);HBITMAP bm=CreateDIBSection(composite_dc,&info,DIB_RGB_COLORS,&composite_pixels,NULL,0);if(!bm||!composite_pixels)abort();SelectObject(composite_dc,bm);}
     HPALETTE pal=GetCurrentObject(destination,OBJ_PAL);if(pal){SelectPalette(composite_dc,pal,FALSE);RealizePalette(composite_dc);}
-    POINT point;SIZE extent;
-    SetMapMode(composite_dc,GetMapMode(destination));
-    if(GetWindowOrgEx(destination,&point))SetWindowOrgEx(composite_dc,point.x,point.y,NULL);
-    if(GetViewportOrgEx(destination,&point))SetViewportOrgEx(composite_dc,point.x,point.y,NULL);
-    if(GetWindowExtEx(destination,&extent))SetWindowExtEx(composite_dc,extent.cx,extent.cy,NULL);
-    if(GetViewportExtEx(destination,&extent))SetViewportExtEx(composite_dc,extent.cx,extent.cy,NULL);
+    copy_mapping(composite_dc,destination);
     return composite_dc;
+}
+/* An 8-bit screen in 1997 stored palette indices: when a menu faded in with AnimatePalette, everything
+   already on screen changed colour with it. The composite holds RGB, fixed when each piece is drawn,
+   so a menu background drawn while the palette was still black stayed black, and only pieces drawn
+   later (buttons, the bottom bar) appeared: the "missing menu graphics". index_dc keeps the palette
+   index of every pixel drawn from an 8-bit palette DIB, mask_dc which pixels those are (white) as
+   opposed to anything drawn with fixed colours (black). game_animate_palette recolours them. */
+static HDC index_dc,mask_dc;static BYTE *index_pixels,*mask_pixels;
+static HDC eight_bit_surface(BYTE **pixels,int mask){
+    struct{BITMAPINFOHEADER h;RGBQUAD c[256];}info={{sizeof(BITMAPINFOHEADER),640,-480,1,8,BI_RGB,0,0,0,256,0}};
+    for(int i=0;i<256;i++){BYTE v=mask?(i==1?255:0):(BYTE)i;info.c[i].rgbRed=info.c[i].rgbGreen=info.c[i].rgbBlue=v;}
+    HDC dc=CreateCompatibleDC(NULL);void *bits=NULL;HBITMAP bm=CreateDIBSection(dc,(BITMAPINFO*)&info,DIB_RGB_COLORS,&bits,NULL,0);
+    if(!bm||!bits)abort();SelectObject(dc,bm);memset(bits,0,640*480);*pixels=bits;return dc;
+}
+static void copy_mapping(HDC target,HDC destination){
+    POINT point;SIZE extent;
+    SetMapMode(target,GetMapMode(destination));
+    if(GetWindowOrgEx(destination,&point))SetWindowOrgEx(target,point.x,point.y,NULL);
+    if(GetViewportOrgEx(destination,&point))SetViewportOrgEx(target,point.x,point.y,NULL);
+    if(GetWindowExtEx(destination,&extent))SetWindowExtEx(target,extent.cx,extent.cy,NULL);
+    if(GetViewportExtEx(destination,&extent))SetViewportExtEx(target,extent.cx,extent.cy,NULL);
+}
+static void indexed_surfaces(HDC destination){
+    if(!index_dc){index_dc=eight_bit_surface(&index_pixels,0);mask_dc=eight_bit_surface(&mask_pixels,1);}
+    copy_mapping(index_dc,destination);copy_mapping(mask_dc,destination);
+}
+/* Anything drawn with fixed colours: those pixels no longer follow the palette. */
+static void fixed_colours(HDC destination,int x,int y,int w,int h){
+    if(!index_dc)return;indexed_surfaces(destination);PatBlt(mask_dc,x,y,w,h,BLACKNESS);
+}
+/* A palette DIB (DIB_PAL_COLORS: its colour table holds palette indices): draw the same call again,
+   with a colour table of unique greys (grey k = palette index), into the index surface. */
+static void palette_indices(HDC destination,int x,int y,int w,int h,int sx,int sy,int sw,int sh,UINT start,UINT lines,const void *bits,const BITMAPINFO *info,int stretch){
+    if(!bits||!info||info->bmiHeader.biBitCount!=8){fixed_colours(destination,x,y,w,h);return;}
+    indexed_surfaces(destination);
+    struct{BITMAPINFOHEADER h;RGBQUAD c[256];}grey={info->bmiHeader};
+    int used=info->bmiHeader.biClrUsed&&info->bmiHeader.biClrUsed<=256?(int)info->bmiHeader.biClrUsed:256;
+    const WORD *table=(const WORD*)((const BYTE*)info+info->bmiHeader.biSize);
+    for(int i=0;i<used;i++){BYTE v=(BYTE)table[i];grey.c[i].rgbRed=grey.c[i].rgbGreen=grey.c[i].rgbBlue=v;}
+    grey.h.biClrUsed=used;grey.h.biSize=sizeof(BITMAPINFOHEADER);
+    if(stretch){StretchDIBits(index_dc,x,y,w,h,sx,sy,sw,sh,bits,(BITMAPINFO*)&grey,DIB_RGB_COLORS,SRCCOPY);PatBlt(mask_dc,x,y,w,h,WHITENESS);}
+    else{SetDIBitsToDevice(index_dc,x,y,w,h,sx,sy,start,lines,bits,(BITMAPINFO*)&grey,DIB_RGB_COLORS);PatBlt(mask_dc,x,y,w,h,WHITENESS);}
+}
+static void show_composition(HWND hwnd);
+static BOOL WINAPI game_animate_palette(HPALETTE palette,UINT first,UINT count,const PALETTEENTRY *entries){
+    BOOL result=AnimatePalette(palette,first,count,entries);
+    if(index_dc&&composite_pixels&&game_window&&!getenv("GNOME_DIAGNOSTIC_FROZEN_PALETTE")){
+        PALETTEENTRY now[256]={0};UINT n=GetPaletteEntries(palette,0,256,now);uint32_t rgb[256];
+        for(UINT i=0;i<256;i++)rgb[i]=i<n?((uint32_t)now[i].peRed<<16)|((uint32_t)now[i].peGreen<<8)|now[i].peBlue:0;
+        GdiFlush();uint32_t *out=composite_pixels;unsigned changed=0;
+        for(int i=0;i<640*480;i++)if(mask_pixels[i]){uint32_t c=rgb[index_pixels[i]];if((out[i]&0xFFFFFF)!=c){out[i]=c;changed++;}}
+        if(changed)show_composition(game_window);
+    }
+    return result;
 }
 int gnome_graphics_flush(void);
 static void show_composition(HWND hwnd) {game_window=hwnd;composite_dirty=1;if(getenv("GNOME_DIAGNOSTIC_IMMEDIATE_PRESENT"))gnome_graphics_flush();}
@@ -261,7 +311,9 @@ static int WINAPI game_setdib(HDC dc,int x,int y,DWORD w,DWORD h,int sx,int sy,U
     }
     if(blittrace())blittrace_dib("setdib",dc,x,y,(int)w,(int)h,sx,sy,bits,info,usage);
     if(getenv("GNOME_NATIVE_PROBE")&&(dib_calls++<12||dib_calls%60==0)){POINT vo={0},wo={0};GetViewportOrgEx(dc,&vo);GetWindowOrgEx(dc,&wo);fprintf(stderr,"[setdib] hwnd=%p dc=%p input=%ldx%ld bpp=%u dst=%d,%d region=%lux%lu src=%d,%d start=%u lines=%u usage=%u origins=%ld,%ld/%ld,%ld bits=%p\n",hwnd,dc,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,info?info->bmiHeader.biBitCount:0,x,y,w,h,sx,sy,start,lines,usage,vo.x,vo.y,wo.x,wo.y,bits);}
-    if(hwnd&&!in_present&&info&&bits){in_present=1;int result=SetDIBitsToDevice(composition(dc),x,y,w,h,sx,sy,start,lines,bits,info,usage);show_composition(hwnd);in_present=0;return result;}
+    if(hwnd&&!in_present&&info&&bits){in_present=1;HDC target=composition(dc);int result=SetDIBitsToDevice(target,x,y,w,h,sx,sy,start,lines,bits,info,usage);
+        if(usage==DIB_PAL_COLORS)palette_indices(target,x,y,(int)w,(int)h,sx,sy,0,0,start,lines,bits,info,0);else fixed_colours(target,x,y,(int)w,(int)h);
+        show_composition(hwnd);in_present=0;return result;}
     return SetDIBitsToDevice(dc,x,y,w,h,sx,sy,start,lines,bits,info,usage);
 }
 static BOOL WINAPI game_bitblt(HDC dc,int x,int y,int w,int h,HDC source,int sx,int sy,DWORD rop) {
@@ -270,7 +322,7 @@ static BOOL WINAPI game_bitblt(HDC dc,int x,int y,int w,int h,HDC source,int sx,
     static int calls;if(getenv("GNOME_NATIVE_PROBE")&&calls++<12)fprintf(stderr,"[bitblt] hwnd=%p dc=%p region=%dx%d\n",hwnd,dc,w,h);
     if(hwnd&&!in_present){
         /* Compose into the frame (a HUD rectangle is often all that changed). */
-        in_present=1;BOOL result=BitBlt(composition(dc),x,y,w,h,source,sx,sy,rop);show_composition(hwnd);in_present=0;return result;
+        in_present=1;HDC target=composition(dc);BOOL result=BitBlt(target,x,y,w,h,source,sx,sy,rop);fixed_colours(target,x,y,w,h);show_composition(hwnd);in_present=0;return result;
     }
     return BitBlt(dc,x,y,w,h,source,sx,sy,rop);
 }
@@ -282,14 +334,16 @@ static int WINAPI game_stretchdib(HDC dc,int x,int y,int w,int h,int sx,int sy,i
     if(blittrace())blittrace_dib("stretchdib",dc,x,y,w,h,sx,sy,bits,info,usage);
     static int calls;if(getenv("GNOME_NATIVE_PROBE")&&calls++<12)fprintf(stderr,"[stretchdib] fn=%08X hwnd=%p dc=%p input=%ldx%ld dst=%d,%d %dx%d src=%d,%d %dx%d\n",g_cur_func,hwnd,dc,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,x,y,w,h,sx,sy,sw,sh);
     if(hwnd&&!in_present&&info){in_present=1;
-        int result=StretchDIBits(composition(dc),x,y,w,h,sx,sy,sw,sh,bits,info,usage,rop);show_composition(hwnd);in_present=0;return result;
+        HDC target=composition(dc);int result=StretchDIBits(target,x,y,w,h,sx,sy,sw,sh,bits,info,usage,rop);
+        if(usage==DIB_PAL_COLORS&&rop==SRCCOPY)palette_indices(target,x,y,w,h,sx,sy,sw,sh,0,0,bits,info,1);else fixed_colours(target,x,y,w,h);
+        show_composition(hwnd);in_present=0;return result;
     }
     return StretchDIBits(dc,x,y,w,h,sx,sy,sw,sh,bits,info,usage,rop);
 }
 static BOOL WINAPI game_stretchblt(HDC dc,int x,int y,int w,int h,HDC source,int sx,int sy,int sw,int sh,DWORD rop) {
     HWND hwnd=view_from_dc(dc);static unsigned calls;
     if(evidence&&calls++<16)fprintf(stderr,"[stretchblt] hwnd=%p dst=%d,%d %dx%d src=%d,%d %dx%d rop=%08lX\n",hwnd,x,y,w,h,sx,sy,sw,sh,rop);
-    if(hwnd&&!in_present){in_present=1;BOOL result=StretchBlt(composition(dc),x,y,w,h,source,sx,sy,sw,sh,rop);show_composition(hwnd);in_present=0;return result;}
+    if(hwnd&&!in_present){in_present=1;HDC target=composition(dc);BOOL result=StretchBlt(target,x,y,w,h,source,sx,sy,sw,sh,rop);fixed_colours(target,x,y,w,h);show_composition(hwnd);in_present=0;return result;}
     return StretchBlt(dc,x,y,w,h,source,sx,sy,sw,sh,rop);
 }
 static int WINAPI game_getdibits(HDC dc,HBITMAP bm,UINT start,UINT lines,void *bits,BITMAPINFO *info,UINT usage) {
@@ -390,7 +444,7 @@ static void show_primary(void) {
     in_present=0;
 }
 present_hooks present_title={.name="G-Nome Static Recomp",.section="display",.scale=PRESENT_SHARP,.game_keys=PRESENT_KEY_F9|PRESENT_KEY_F12};
-void gnome_graphics_init(const char *out) { evidence=out;hle_dd_primary_hook=show_primary;present_dpi_aware();native32_redirect("BitBlt",game_bitblt);native32_redirect("StretchBlt",game_stretchblt);native32_redirect("StretchDIBits",game_stretchdib);native32_redirect("SetDIBitsToDevice",game_setdib);native32_redirect("GetDIBits",game_getdibits);native32_redirect("GetBitmapBits",game_getbitmapbits);native32_redirect("BeginPaint",game_beginpaint);native32_redirect("GetClientRect",game_client_rect);native32_redirect("GetSystemMetrics",game_metrics); }
+void gnome_graphics_init(const char *out) { evidence=out;hle_dd_primary_hook=show_primary;present_dpi_aware();native32_redirect("BitBlt",game_bitblt);native32_redirect("StretchBlt",game_stretchblt);native32_redirect("StretchDIBits",game_stretchdib);native32_redirect("SetDIBitsToDevice",game_setdib);native32_redirect("GetDIBits",game_getdibits);native32_redirect("GetBitmapBits",game_getbitmapbits);native32_redirect("BeginPaint",game_beginpaint);native32_redirect("GetClientRect",game_client_rect);native32_redirect("GetSystemMetrics",game_metrics);native32_redirect("AnimatePalette",game_animate_palette); }
 void gnome_ddraw_create(void) { win32hle_ddraw[0].fn(); }
 static void capture_dd(void *surface,int version) {
     static unsigned count;

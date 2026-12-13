@@ -24,7 +24,7 @@ internal sealed record GameInstallation(string Runtime, string Data, string Maps
             if (manifest.Format != 1 || manifest.Id.Length != 24 || manifest.Id.Any(c => !char.IsAsciiHexDigit(c)))
                 throw new InvalidDataException("The bundled game manifest is invalid.");
             var cache = Environment.GetEnvironmentVariable("GNOME_CACHE_ROOT") ??
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GNomeStatic", "Runtime");
+                Path.Combine(GameAdapter.UserRoot, "Runtime");
             cache = Path.GetFullPath(cache); Directory.CreateDirectory(cache);
             using var gate = Lock(Path.Combine(cache, manifest.Id + ".lock"));
             var destination = Inside(cache, manifest.Id);

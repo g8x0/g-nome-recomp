@@ -188,20 +188,23 @@ static recomp_func_t nettrace_lookup(uint32_t va) {
    DPEnumProviders' own third argument at +0x02. Skip that one but report it added: the menu
    script needs DPEnumProviders' original nonzero result, or it shows an empty list. */
 void sub_1001AF10(void);   /* Rtlib32 RtRunMsg */
-static int gn_listing_providers; static uint32_t gn_provider_arg;
+static int gn_listing_providers, gn_providers_hidden; static uint32_t gn_provider_arg;
 static void gn_enum_providers(void) {
     recomp_func_t traced = nettrace_lookup(0x10202359u);
-    gn_listing_providers = 1; gn_provider_arg = MEM32(g_esp + 12);
+    gn_listing_providers = 1; gn_providers_hidden = 0; gn_provider_arg = MEM32(g_esp + 12);
     if (getenv("GNOME_NETTRACE")) fprintf(stderr, "[providers] DPEnumProviders(%08X, %08X, %08X)\n", MEM32(g_esp + 4), MEM32(g_esp + 8), MEM32(g_esp + 12));
     if (traced) traced(); else sub_10202359();
     gn_listing_providers = 0;
+    /* The result is the row count the menu lets you pick from: without this the hidden entry left an
+       empty row that still selected Mplayer. Never below 1, which the menu needs to show the list. */
+    if (gn_providers_hidden && g_eax > (uint32_t)gn_providers_hidden) g_eax -= gn_providers_hidden;
 }
 static void gn_run_msg(void) {
     uint32_t message = MEM32(g_esp + 8);
     if (gn_listing_providers && getenv("GNOME_NETTRACE")) fprintf(stderr, "[providers] RtRunMsg(%08X, %08X) +2=%08X +9=%02X +A=%08X arg=%08X\n", MEM32(g_esp + 4), message,
         message ? MEM32(message + 2) : 0, message ? MEM8(message + 9) : 0, message ? MEM32(message + 0x0A) : 0, gn_provider_arg);
     if (gn_listing_providers && message && MEM32(message + 2) == gn_provider_arg && MEM8(message + 9) == 2 && MEM32(message + 0x0A) == 0) {
-        g_eax = 1; g_esp += 4; return;   /* "added", as before (the menu script needs the nonzero result); cdecl: pop the return address only */
+        gn_providers_hidden++; g_eax = 1; g_esp += 4; return;   /* "added", as before (the menu script needs the nonzero result); cdecl: pop the return address only */
     }
     sub_1001AF10();
 }
@@ -221,6 +224,10 @@ static void gn_create_session(void) {
     if (traced) traced(); else sub_10202E79();
     if (g_eax) gnome_upnp_hosting();
 }
+/* Called (via tools/patch_lift.py) where NETGN would launch Mplayer.com: the provider list hides that
+   entry, but its empty row could still be clicked and opened the dead service's "Connect to Mplayer"
+   dialog. Return 0, which NETGN treats as "not launched", without loading Mpn.dll. cdecl, no arguments. */
+void gn_mplayer_gone(void) { g_eax = 0; g_esp += 4; }
 recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x10202359u) return gn_enum_providers;
     if (va == 0x10202E79u) return gn_create_session;

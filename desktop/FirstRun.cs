@@ -35,7 +35,7 @@ internal static class FirstRun
         using var form = new Form
         {
             Text = "Setting up G-Nome", FormBorderStyle = FormBorderStyle.FixedDialog, ControlBox = false, Width = 520, Height = 150,
-            StartPosition = FormStartPosition.CenterScreen, Font = new Font("Segoe UI", 10f),
+            StartPosition = FormStartPosition.CenterScreen, Font = new Font("Segoe UI", 10f), Icon = AppIcon.Get(),
         };
         var label = new Label { Text = "Reading your disc…", Left = 16, Top = 16, Width = 470, AutoEllipsis = true };
         var bar = new ProgressBar { Left = 16, Top = 48, Width = 470, Height = 18, Maximum = 1000 };

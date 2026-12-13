@@ -7,7 +7,7 @@ internal static class DiscPicker
         {
             Text = "Set up G-Nome from your disc", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
             StartPosition = owner is null ? FormStartPosition.CenterScreen : FormStartPosition.CenterParent, AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16), Font = new Font("Segoe UI", 10f),
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16), Font = new Font("Segoe UI", 10f), Icon = AppIcon.Get(),
         };
         var layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill };
         form.Controls.Add(layout);

@@ -1,0 +1,2 @@
+/* The game window and GNomeNative.exe use icon 1 (pcrecomp present_win.c loads it by that number). */
+1 ICON "../assets/gnome.ico"

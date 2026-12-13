@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
+# CMake's dependency wrapper around rc.exe fails here with RC1107; the icon has no includes to track.
+set(CMAKE_NINJA_CMCLDEPS_RC OFF)
 project(GNomeNative C CXX)
 if(NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR "Use MSVC x86 for the native32 ABI bridge")
@@ -51,3 +53,7 @@ target_include_directories(GNomeGpuReplay PRIVATE ${PC}/runtime)
 target_compile_definitions(GNomeGpuReplay PRIVATE _CRT_SECURE_NO_WARNINGS)
 set_property(TARGET GNomeGpuReplay PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
 target_link_libraries(GNomeGpuReplay PRIVATE d3d11 dxgi dxguid user32)
+
+# The icon, compiled on its own: rc.exe rejects the game target's include and define flags (RC1107).
+add_library(GNomeIcon OBJECT native/gnome.rc)
+target_sources(GNomeNative PRIVATE $<TARGET_OBJECTS:GNomeIcon>)

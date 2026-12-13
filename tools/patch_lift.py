@@ -22,3 +22,12 @@ for path in (root / 'generated/render_r32').glob('recomp_*.c'):
     text = text.replace('RECOMP_CALL(sub_10103C7C);', 'RECOMP_CALL(gnome_texture_bitmap);')
     path.write_text('void gnome_texture_bitmap(void);\n' + text)
     print('Installed texture inspection boundary:', path.name)
+# Choosing the (hidden) "MPath MPlayer" provider runs sub_10207516, which loads the disc's Mpn.dll and
+# starts MplayNow for Mplayer.com, closed since 2001. native/main.c gn_mplayer_gone makes it a quiet no-op.
+for path in (root / 'generated/netgn_r32').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_10207516);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_10207516);', 'RECOMP_CALL(gn_mplayer_gone);')
+    path.write_text('void gn_mplayer_gone(void);\n' + text)
+    print('Removed the Mplayer.com launch:', path.name)

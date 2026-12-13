@@ -47,7 +47,7 @@ internal static class DiscSetup
         var data = Directory.CreateDirectory(Path.Combine(partial, "Data")).FullName;
         var maps = Directory.CreateDirectory(Path.Combine(partial, "Maps")).FullName;
         var available = new HashSet<string>(source.GameFiles(), StringComparer.OrdinalIgnoreCase);
-        var wanted = expected.Data.Keys.Where(n => !IsMusicName(n)).ToArray();
+        var wanted = expected.Data.Keys.Where(n => !IsMusicName(n) && !Dead.Contains(n)).ToArray();
         var missing = wanted.Where(n => !available.Contains(n)).ToArray();
         if (missing.Length > 0)
             throw new InvalidDataException($"This doesn't look like the G-Nome CD: {missing.Length} of its files are missing (for example {missing[0]}). Choose the G-Nome disc itself, or its .cue file.");
@@ -107,6 +107,9 @@ internal static class DiscSetup
         progress?.Report(new("Setup finished.", 1));
         return stamp;
     }
+
+    /// <summary>The Mplayer.com client (closed 2001). Never installed: the game's menu no longer offers it either (native/main.c).</summary>
+    internal static readonly HashSet<string> Dead = new(StringComparer.OrdinalIgnoreCase) { "MPN.DLL", "MPLAYNOW.EXE", "MPLAYNOW.INI" };
 
     private static bool IsMusicName(string name) => name.StartsWith("TRACK", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".WAV", StringComparison.OrdinalIgnoreCase) && name.Length == 11;
 

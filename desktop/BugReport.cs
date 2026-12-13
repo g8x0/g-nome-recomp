@@ -207,7 +207,7 @@ internal static class BugReport
         s.AppendLine($"cpu: {Registry("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString")?.Trim()} ({Environment.ProcessorCount} threads)");
         s.AppendLine($"memory: {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1024.0 / 1024 / 1024:0.0} GB");
         foreach (var gpu in Gpus()) s.AppendLine("gpu: " + gpu);
-        foreach (var screen in Screen.AllScreens) s.AppendLine($"screen: {screen.Bounds.Width}x{screen.Bounds.Height}{(screen.Primary ? " (primary)" : "")}");
+        foreach (var screen in Screen.AllScreens) s.AppendLine($"screen: {screen.Bounds.Width}x{screen.Bounds.Height} at {screen.Bounds.X},{screen.Bounds.Y}, scale {Scale(screen)}%, {screen.BitsPerPixel}-bit{(screen.Primary ? " (primary)" : "")}");
         s.AppendLine($"game running now: {(Process.GetProcessesByName("GNomeNative").Length > 0 ? "yes" : "no")}");
         s.AppendLine();
         var setup = Path.Combine(DiscSetup.GameRoot, "setup.json");
@@ -238,6 +238,19 @@ internal static class BugReport
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
         return list.Distinct();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(Point point, uint flags);
+    [System.Runtime.InteropServices.DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+    /// <summary>The screen's Windows display scale (100, 125, 150...), or "?" when Windows won't say.</summary>
+    private static string Scale(Screen screen)
+    {
+        try
+        {
+            var centre = new Point(screen.Bounds.X + screen.Bounds.Width / 2, screen.Bounds.Y + screen.Bounds.Height / 2);
+            return GetDpiForMonitor(MonitorFromPoint(centre, 2), 0, out var dpi, out _) == 0 ? (dpi * 100 / 96).ToString() : "?";
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return "?"; }
     }
 
     /// <summary>Windows 11 still says "Windows 10" in ProductName; build 22000 and later is 11.</summary>
