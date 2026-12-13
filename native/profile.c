@@ -40,6 +40,11 @@ void gnome_log_init(const char *evidence) {
         HANDLE log=(HANDLE)_get_osfhandle(_fileno(stderr));
         SetStdHandle(STD_ERROR_HANDLE,log);SetStdHandle(STD_OUTPUT_HANDLE,log);
         setvbuf(stderr,NULL,_IONBF,0);fprintf(stderr,"[startup] pid=%lu log opened\n",GetCurrentProcessId());
+        /* printf (dplay32's multiplayer log) too: a windowed program starts without a usable stdout. A console or
+           pipe given by a test runner is kept. */
+        {FILE *o=NULL;
+         if(_fileno(stdout)<0||_get_osfhandle(_fileno(stdout))<0){if(!freopen_s(&o,"NUL","w",stdout)&&o)_dup2(_fileno(stderr),_fileno(stdout));}
+         setvbuf(stdout,NULL,_IONBF,0);}
     }
 }
 static const char *basename_of(const char *path) {

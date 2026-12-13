@@ -178,7 +178,11 @@ def main():
     end = next((s[0] for s in steps if s[1] == 'end'), end)
     alive = False
     with (output / 'native.log').open('w') as out:
-        proc = subprocess.Popen(cmd, cwd=root, stdout=out, stderr=out, env=env)
+        if env.get('GNOME_PROBE_NO_STDIO'):   # as the launcher starts it: no standard handles at all (runtime.log only)
+            si = subprocess.STARTUPINFO(); si.dwFlags |= subprocess.STARTF_USESTDHANDLES
+            proc = subprocess.Popen(cmd, cwd=root, env=env, startupinfo=si, close_fds=True)
+        else:
+            proc = subprocess.Popen(cmd, cwd=root, stdout=out, stderr=out, env=env)
         try:
             start, hwnd, index = None, None, 0
             deadline = time.monotonic() + 90

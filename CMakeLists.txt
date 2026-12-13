@@ -11,7 +11,7 @@ list(FILTER LIFTED EXCLUDE REGEX "/bootstrap/")
 add_executable(GNomeNative native/main.c native/graphics.c native/rw_gpu.c native/rw_gpu_live.c native/profile.c native/window.c native/probe_input.c native/gamepad.c native/playtest.c native/profiler.c native/env.c native/texmod.c native/filetrace.c native/upnp.c native/crash.c native/audio.cpp native/moviemod.cpp native/widescreen.c native/modelmod.c native/artmod.c ${LIFTED}
   native/runtime.c
   ${PC}/runtime/native32/modules32.c
-  ${PC}/runtime/native32/dplay32.c
+  "${CMAKE_CURRENT_SOURCE_DIR}/build/dplay32.c"
   ${PC}/runtime/native32/net32.c
   ${PC}/runtime/native32/regbox32.c
   ${PC}/runtime/recomp32/image_loader.c

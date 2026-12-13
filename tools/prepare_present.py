@@ -20,6 +20,27 @@ if text.count(needle)!=1:raise RuntimeError('Review native GPU presenter boundar
 text=text.replace(needle,'    if (hw && gnome_gpu_display(hw,f,cw,ch,scale,vsync)) return 1;\n'+needle)
 out=root/'build/present_d3d.c'
 if not out.exists() or out.read_text()!=text:out.write_text(text)
+# Multiplayer log for players' bug reports (the pinned dplay32 logs only with PCRECOMP_DPLOG set): on unless
+# PCRECOMP_DPLOG=0, plus the two events a "my friend can't find my game" report needs: a search question
+# reaching the host (once per address) and a connection reaching it, and the joiner's own target address.
+text=(source.parent.parent/'native32/dplay32.c').read_text()
+for old,new in [
+    ('g_log = getenv("PCRECOMP_DPLOG") != NULL;','g_log = !getenv("PCRECOMP_DPLOG") || atoi(getenv("PCRECOMP_DPLOG")) != 0;'),
+    ('#include "dplay32.h"','#include "'+(source.parent.parent/'native32/dplay32.h').as_posix()+'"'),
+    ('        if (r != sizeof q || memcmp(q.tag, "PCRQ", 4)) continue;\n',
+     '        if (r != sizeof q || memcmp(q.tag, "PCRQ", 4)) continue;\n'
+     '        { static u_long seen[8]; static int n; int k; for (k = 0; k < n && seen[k] != from.sin_addr.s_addr; k++) ;\n'
+     '          if (k == n) { if (n < 8) seen[n++] = from.sin_addr.s_addr; LOG("a player at %s is looking for games (answered: %s)\\n", inet_ntoa(from.sin_addr), g_node == 1 ? "yes" : "not hosting"); } }\n'),
+    ('        SOCKET s = accept(ls, NULL, NULL);\n        if (s == INVALID_SOCKET) return 0;\n',
+     '        struct sockaddr_in peer; int pl = sizeof peer;\n        SOCKET s = accept(ls, (struct sockaddr*)&peer, &pl);\n        if (s == INVALID_SOCKET) return 0;\n        LOG("connection from %s\\n", inet_ntoa(peer.sin_addr));\n'),
+    ('    if (g_conn_addr[0]) ask(u, &q, g_conn_addr);\n',
+     '    if (g_conn_addr[0]) ask(u, &q, g_conn_addr);\n'
+     '    { static char said[256]; const char* h = getenv("PCRECOMP_DPLAY_HOST"); if (h && strcmp(said, h)) { lstrcpynA(said, h, sizeof said); LOG("looking for games at %s, port %d (and on this network)\\n", h, dp_port()); } }\n'),
+]:
+    if text.count(old)!=1:raise RuntimeError('Review dplay32 before building: '+old[:50])
+    text=text.replace(old,new)
+out=root/'build/dplay32.c'
+if not out.exists() or out.read_text()!=text:out.write_text(text)
 text=(source.parent/'present.c').read_text()
 start=text.index('const char* present_ini(void) {')
 end=text.index('\n}',start)+2
