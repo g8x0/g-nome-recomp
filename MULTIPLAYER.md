@@ -84,6 +84,17 @@ The test ran two G-Nome copies on one hidden desktop over loopback (`tools/net_d
 
 Tools for this: `tools/net_duo.py`, plus `tools/script_probe.py` (each copy is matched to its own window; `dclick`; `ran_to_end` in the summary). `GNOME_NETTRACE=1` logs every call the script makes to NETGN's `DP*` exports, with a 2-second summary of `DPSendMsg`/`DPReceiveMsg` traffic. `PCRECOMP_DPLOG=1` now writes unbuffered.
 
+## Later fixes and tests (2026-12-12, evening)
+
+- **MPath MPlayer is hidden.** NETGN appends that entry itself after DirectPlay's list (`Mpn.dll`, the Mplayer.com service, closed in 2001). `native/main.c` skips its `RtRunMsg` while `DPEnumProviders` runs and still reports success, so the menu shows "Internet TCP/IP Connection For DirectPlay" only (`.local/validation/claude-mp38`).
+- **Join clicks.** The Join screen refreshed its list with a blocking 1-second `DPEnumSessions` every few seconds. G-Nome caps that wait at 300 ms (hosts on a LAN or VPN answer far sooner). Clicking a game once it is listed joined every time (`claude-mp43`, `claude-mp44`). A click in the same instant the game first appears can still miss; clicking again works.
+- **Three players, co-op with AI.** Host plus two joiners on one PC, Cooperative (the default mode) with AI Players turned on, Last Defense: the host counted 3 players and all three reached the cockpit (`claude-mp47`; `tools/net_duo.py --third`).
+- **UPnP.** `native/upnp.c` uses Windows' own UPnP NAT client: when this copy hosts and `GNOME_UPNP=1`, it asks the router to forward the port (TCP and UDP) to this PC and removes the forward at exit. `GNOME_UPNP=check` only reports whether a router answers. On the test PC no router answered, so the forwarding itself is untested.
+- **Companion Multiplayer page.** "Join a game at" (an address or several, sets `PCRECOMP_DPLAY_HOST`), "Network port" (`PCRECOMP_DPLAY_PORT`, default 47700), and "Open the port on my router when hosting" (`GNOME_UPNP`, off by default).
+- **Upstream.** `upstream/pcrecomp-dplay32-enum-address-types.patch` is the lobby `EnumAddressTypes` fix for pcrecomp's `dplay32`. It applies cleanly and compiles; it has not been sent. Once pcrecomp has it, the copy in `native/main.c` can go.
+
+Still needs people: deathmatch damage, kills and the score screen between humans; two PCs; Tailscale/ZeroTier between two homes; a router with UPnP on. Invite codes (stage 4) need a Cloudflare account and are not started.
+
 ## Modern options, all free
 
 | Option | What the player does | Works through home routers? | Cost | Effort |

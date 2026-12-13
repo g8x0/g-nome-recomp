@@ -180,7 +180,54 @@ static recomp_func_t nettrace_lookup(uint32_t va) {
     default: return NULL;
     }
 }
-recomp_func_t recomp_lookup_manual(uint32_t va) { recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va); }
+/* NETGN's DPEnumProviders lists what DirectPlay reports (pcrecomp's dplay32: TCP/IP only), then
+   appends a hard-coded "MPath MPlayer" entry for Mpn.dll / MPLAYNOW.EXE, the Mplayer.com service
+   that closed in 2001. Each entry reaches the menu script as one RtRunMsg(list, message) call.
+   DirectPlay's entries (callback 0x1020178C) carry the provider description pointer at +0x0A;
+   the MPath loop (0x102023C2) copies its name into a buffer instead and leaves +0x0A zero, with
+   DPEnumProviders' own third argument at +0x02. Skip that one but report it added: the menu
+   script needs DPEnumProviders' original nonzero result, or it shows an empty list. */
+void sub_1001AF10(void);   /* Rtlib32 RtRunMsg */
+static int gn_listing_providers; static uint32_t gn_provider_arg;
+static void gn_enum_providers(void) {
+    recomp_func_t traced = nettrace_lookup(0x10202359u);
+    gn_listing_providers = 1; gn_provider_arg = MEM32(g_esp + 12);
+    if (getenv("GNOME_NETTRACE")) fprintf(stderr, "[providers] DPEnumProviders(%08X, %08X, %08X)\n", MEM32(g_esp + 4), MEM32(g_esp + 8), MEM32(g_esp + 12));
+    if (traced) traced(); else sub_10202359();
+    gn_listing_providers = 0;
+}
+static void gn_run_msg(void) {
+    uint32_t message = MEM32(g_esp + 8);
+    if (gn_listing_providers && getenv("GNOME_NETTRACE")) fprintf(stderr, "[providers] RtRunMsg(%08X, %08X) +2=%08X +9=%02X +A=%08X arg=%08X\n", MEM32(g_esp + 4), message,
+        message ? MEM32(message + 2) : 0, message ? MEM8(message + 9) : 0, message ? MEM32(message + 0x0A) : 0, gn_provider_arg);
+    if (gn_listing_providers && message && MEM32(message + 2) == gn_provider_arg && MEM8(message + 9) == 2 && MEM32(message + 0x0A) == 0) {
+        g_eax = 1; g_esp += 4; return;   /* "added", as before (the menu script needs the nonzero result); cdecl: pop the return address only */
+    }
+    sub_1001AF10();
+}
+/* The Join screen refreshes its game list with a synchronous DPEnumSessions(timeout 1000 ms) every
+   few seconds, and dplay32 waits out the whole timeout even when a host answered at once, so the
+   menu froze for a second at a time and clicks on the list were lost. Hosts on a LAN, a VPN or a
+   direct address answer in well under 300 ms. */
+static void gn_enum_sessions(void) {
+    if (MEM32(g_esp + 12) > 300) MEM32(g_esp + 12) = 300;
+    recomp_func_t traced = nettrace_lookup(0x10202AC2u);
+    if (traced) traced(); else sub_10202AC2();
+}
+/* Hosting: after DPCreateSession succeeds, ask the router to forward the port if the player turned that on. */
+void gnome_upnp_hosting(void);
+static void gn_create_session(void) {
+    recomp_func_t traced = nettrace_lookup(0x10202E79u);
+    if (traced) traced(); else sub_10202E79();
+    if (g_eax) gnome_upnp_hosting();
+}
+recomp_func_t recomp_lookup_manual(uint32_t va) {
+    if (va == 0x10202359u) return gn_enum_providers;
+    if (va == 0x10202E79u) return gn_create_session;
+    if (va == 0x10202AC2u) return gn_enum_sessions;
+    if (va == 0x1001AF10u) return gn_run_msg;
+    recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va);
+}
 /* recomp_types.h's recomp_is_import: an indirect call to anything outside the
    guest images (a Windows function, a host redirect, a native32 shim) is an
    import. Telling the resolver so sends it straight to recomp_lookup_import

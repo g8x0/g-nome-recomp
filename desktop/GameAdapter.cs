@@ -38,7 +38,22 @@ internal sealed class GameAdapter : JsonGameAdapterBase
             new("audio.mute", "Audio", "Mute all sound", OptionKind.Boolean, OptionValue.From(false), "Includes music, dialogue and movies."),
             new("audio.music-volume", "Audio", "Music volume", OptionKind.Integer, OptionValue.From(100), "Music level, separate from effects and dialogue.",Minimum:0,Maximum:100),
             new("display.vsync", "Display", "Vertical sync", OptionKind.Boolean, OptionValue.From(true), "Synchronize presentation to the display to reduce tearing."),
-        }, Branding: new LauncherTheme("#15191C", "#252C30", "#D9B96E", "#F2F1EB", "#B5BEC2"));
+            new("multiplayer.join-address", "Multiplayer", "Join a game at", OptionKind.Text, OptionValue.From(""),
+                "Leave empty on a home network: NETWORK > JOIN finds games there by itself. Over the internet, type the host's address here (their Tailscale or ZeroTier address, or their public IP if they opened the port). Several can be separated by commas."),
+            new("multiplayer.port", "Multiplayer", "Network port", OptionKind.Integer, OptionValue.From(47700),
+                "TCP and UDP. Every player must use the same number. Change it only if another program already uses 47700.", Minimum: 1024, Maximum: 65535),
+            new("multiplayer.upnp", "Multiplayer", "Open the port on my router when hosting", OptionKind.Boolean, OptionValue.From(false),
+                "Asks your router (UPnP) to forward the port to this PC while you host, and closes it again when the game exits. Only needed to host over the internet without a VPN. Many routers have UPnP turned off; then use Tailscale or ZeroTier instead."),
+        }, Branding: new LauncherTheme("#15191C", "#252C30", "#D9B96E", "#F2F1EB", "#B5BEC2",
+            BackgroundImage: BackgroundPicture(), BackgroundOpacity: 0.14));
+
+    /// <summary>Library/background.jpg (game art, packed by build_bundle.py from .local/assets/library, never committed).
+    /// Null when the installation cannot be resolved; the launcher then shows its plain background.</summary>
+    private static string? BackgroundPicture()
+    {
+        try { return Path.Combine(GameInstallation.Current.Library, "background.jpg"); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+    }
 
     public GameAdapter() : base(Game, new[]{new ProfileDescriptor("original", "G-Nome (English CD)", "1997-en")},
         Path.Combine(UserRoot, "Companion")) { }
@@ -91,6 +106,9 @@ internal sealed class GameAdapter : JsonGameAdapterBase
                 {"GNOME_TEXTURE_DUMP",Value("graphics.texture-export").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_GAMEPAD",Value("input.gamepad").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_DIAG",Value("diagnostics.recorder").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
-                {"GNOME_GAMEPAD_INVERT",Value("input.gamepad-invert").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"}});
+                {"GNOME_GAMEPAD_INVERT",Value("input.gamepad-invert").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
+                {"PCRECOMP_DPLAY_HOST",Value("multiplayer.join-address").Trim()},
+                {"PCRECOMP_DPLAY_PORT",Value("multiplayer.port")},
+                {"GNOME_UPNP",Value("multiplayer.upnp").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"}});
     }
 }

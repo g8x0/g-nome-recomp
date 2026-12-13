@@ -1,6 +1,7 @@
 """Two G-Nome sessions on one hidden desktop, for multiplayer tests. Run through hidden_run.py only.
 
-Usage: python tools/net_duo.py <output> <host script> <join script> [join delay seconds]
+Usage: python tools/net_duo.py <output> <host script> <join script> [join delay seconds] [--fullscreen]
+                                [--third <script> <delay after the joiner starts>]
 
 Each side is a tools/script_probe.py session (same script syntax) with its own profile, log and
 present shots (<output>/<side>/frames/*.bmp, plus 640x480 game-coordinate crops in
@@ -25,10 +26,13 @@ def crop(folder):
 
 
 def main():
-    output = Path(sys.argv[1]).resolve(); delay = float(sys.argv[4]) if len(sys.argv) > 4 else 0
+    output = Path(sys.argv[1]).resolve(); delay = float(sys.argv[4]) if len(sys.argv) > 4 and not sys.argv[4].startswith('--') else 0
     root = Path(__file__).resolve().parent
     procs = []
-    for side, script, wait in (('host', sys.argv[2], 0), ('join', sys.argv[3], delay)):
+    sides = [('host', sys.argv[2], 0), ('join', sys.argv[3], delay)]
+    if '--third' in sys.argv:   # a second joiner, for three-player games
+        k = sys.argv.index('--third'); sides.append(('third', sys.argv[k + 1], float(sys.argv[k + 2])))
+    for side, script, wait in sides:
         if script == '-': continue   # one side only
         time.sleep(wait)
         folder = output / side; (folder / 'frames').mkdir(parents=True, exist_ok=True)
