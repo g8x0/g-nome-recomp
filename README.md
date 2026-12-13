@@ -1,19 +1,139 @@
-# G-Nome native recompilation
+# G-Nome: Native Recompilation
 
-An open-source project to bring **G-Nome** (7th Level, 1997), a Windows 95 mech/on-foot combat game, back to modern Windows: its x86 code is statically recompiled to native C, rendered through Direct3D 11 with an optional GPU renderer (high resolution, texture filtering, MSAA, texture-replacement packs), and launched from a [Companion](https://github.com/rages4calm/companion-launcher) launcher that also carries the scanned manual. Gameplay, physics, timing and saves are kept as the original.
+**G-Nome** (7th Level, 1997) is a Windows 95 combat game: you fight in mechs, in other vehicles and on foot across a four-chapter campaign. This project brings it back to modern Windows by recompiling the game's original x86 code into native C with [pcrecomp](https://github.com/sp00nznet/pcrecomp). It doesn't emulate the game or wrap the old EXE. The game's own logic, physics, timing, scripts and save files run unchanged, and on top of that come a Direct3D 11 presenter, an optional GPU renderer and a modern launcher.
 
-**No game files are included.** This repository holds only the project's own code, tools and notes. The game's data, its executables, the C generated from them, the manual and box scans, and any build containing them stay on the developer's machine and are never published. To build it you need your own copy of the original G-Nome CD. G-Nome is © 7th Level; this project is not affiliated with or endorsed by its rights holders.
+> **Work in progress.** Every campaign and training mission starts and plays on both renderers, and LAN multiplayer works again, but this is not a finished release yet. See [Status](#status).
 
-The project's own code is under the [MIT licence](LICENSE). Toolkits it fetches keep their own licences: [pcrecomp](https://github.com/sp00nznet/pcrecomp) (MIT) and [companion-launcher](https://github.com/rages4calm/companion-launcher) (MIT).
+<p align="center">
+  <img src="Progress/GNome-hardware3D-combat-1080p.png" width="49%" alt="Mission 1 on the Hardware 3D renderer, a weapon shot in flight toward an enemy walker">
+  <img src="docs/screenshots/snowfield-wingman.jpg" width="37%" alt="Chapter 2 snowfield from a vehicle cockpit, with the wingman's portrait">
+</p>
 
-Work in progress: this statically recompiles the original game's native x86 modules using [pcrecomp](https://github.com/sp00nznet/pcrecomp), preserving its 7th Level script VM and supplied game data. The runtime presents through native Direct3D 11. The launcher uses [Companion](https://github.com/rages4calm/companion-launcher).
+**No game files are included.** This repository only contains the project's own code, tools and notes. You need your own copy of the original G-Nome CD. G-Nome is © 7th Level; this project is not affiliated with or endorsed by its rights holders.
 
-**This is not a qualified release yet.** Native mission1 renders correct terrain, sky and cockpit on an RTX5070. Movement, pause/resume, fullscreen, native save writing and fresh-process loading have passed focused checks. Combat, campaign and clean-machine validation remain; see [VALIDATION.md](VALIDATION.md). The hardware preview now draws world geometry on the GPU with texture filtering and MSAA. Its first-mission checks passed; broader gameplay validation remains. The original software renderer remains available as a fallback.
+## Features
 
-Locally, `tools/build_bundle.py` produces a self-contained **GNome.exe**: open it, then Play. That build includes the game data, music and native runtime. First launch automatically prepares its runtime cache. No file import, disc mounting, browser, compiler or DirectPlay setup is required. Saves and settings live in `%LOCALAPPDATA%/GNomeStatic`, separately from the versioned runtime cache.
+**Runs natively**
+- The game's own x86 modules (`G-NOME.EXE`, RenderWare 2, the network, movie and script modules) are statically recompiled to C and built as one native Windows program.
+- No emulator, no DOSBox, no Windows 95 compatibility shims, no DirectPlay install, no disc in the drive.
+- Gameplay, physics, timing and saves are untouched: everything the game decides is still the 1997 code deciding it.
 
-Developers rebuilding from the supplied `G-Nome Disc Dump/G_NOME.BIN` and matching CUE can run `Setup.cmd` to extract data, generate C, compile native code and publish the development Companion. Build tools: Python, Git, CMake/Ninja, MSVC x86 Build Tools and .NET10 SDK. `tools/build-native.cmd` rebuilds native changes; `python tools/build_bundle.py` creates the single-file root GNome.exe. `Play.cmd` prefers that bundle. Extracted files, generated code and build outputs remain ignored local files. Because a bundle contains the game itself, bundles are never attached to GitHub releases.
+**Looks better**
+- Direct3D 11 presentation at any window size or fullscreen (F11), with the original 4:3 picture preserved.
+- Output filters: sharp bilinear, smooth, original pixels, integer scale and CRT.
+- **Hardware 3D (Preview)** renderer, which draws the world geometry on the GPU at your screen's resolution:
+  - texture filtering up to 16x anisotropic;
+  - up to 8x MSAA;
+  - perspective-correct textures;
+  - extra terrain detail.
+- The **Original** software renderer stays available, pixel for pixel as it was.
+- [Texture modding](TEXTURE_MODDING.md): export every texture you see as a PNG, repaint or upscale it, and drop it in to replace the original at any size.
 
-For model changes or recovery, start with [HANDOFF.md](HANDOFF.md), then `.local/HANDOFF.md` (a local-only file, not in the public repository) for the detailed investigation. They contain current TODOs, exact toolkit revisions, reproduction commands, links and limitations.
+**Plays better**
+- Xbox-style controller support, with optional inverted aim.
+- Native audio through XAudio2, with music volume separate from effects and dialogue.
+- Saves and settings live in `%LOCALAPPDATA%\GNomeStatic`, away from the game files.
 
-The local [hardware preview](HARDWARE_PREVIEW.md) is `GNome-HardwarePreview.exe`. Choose **Hardware 3D (Preview)** under Graphics to enable GPU geometry, texture filtering and MSAA. The separate `GNome.exe` baseline is preserved; `Play.cmd` still opens it. See [NEXT_AI_MESSAGE.md](NEXT_AI_MESSAGE.md) for the next AI's takeover instructions.
+**Multiplayer is back**
+- The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Up to three players have been tested so far.
+- The dead "MPath MPlayer" service (Mplayer.com, closed in 2001) is hidden.
+- Free ways to play over the internet:
+  - a VPN app such as Tailscale or ZeroTier;
+  - the host's address typed into the launcher;
+  - optional automatic port opening on the host's router (UPnP).
+- The research and test results are in [MULTIPLAYER.md](MULTIPLAYER.md).
+
+**A real launcher**
+- The [Companion launcher](https://github.com/rages4calm/companion-launcher) handles graphics, display, controls, audio, multiplayer and diagnostics settings.
+- The scanned game manual, keyboard reference card and box art can be read from inside the launcher.
+- A built-in playtest recorder: Ctrl+Shift+B marks a bug with a screenshot and clip, Ctrl+Shift+N adds a note, and Ctrl+Shift+M copies a report.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Chapter 2: ice field seen from the walker cockpit](docs/screenshots/ice-walker.jpg) | ![Chapter 3: infantry in a green valley](docs/screenshots/green-valley-infantry.jpg) |
+| *Chapter 2, The Citadel Approach* | *Chapter 3, Scorp Crossing* |
+| ![Chapter 1: sunset over the desert](docs/screenshots/sunset-dropship.jpg) | ![Chapter 4: dusk over a rock mesa](docs/screenshots/dusk-mesa.jpg) |
+| *Chapter 1, Rescue!* | *Chapter 4, War Zone* |
+| ![Chapter 3: canyon seen from the walker cockpit](docs/screenshots/canyon-walker.jpg) | ![Mission 1: an enemy walker exploding](Progress/GNome-hardware3D-kill-explosion-1080p.png) |
+| *Chapter 3, Ur-Alr* | *A kill in mission 1, Hardware 3D* |
+
+**Multiplayer:** the lobby, then three copies of the game in the same co-op match.
+
+![Multiplayer lobby with two players](docs/screenshots/multiplayer-lobby.jpg)
+![Three players in the same co-op match](docs/screenshots/multiplayer-three-players.jpg)
+
+**Companion launcher**
+
+<p>
+  <img src="docs/screenshots/companion-launcher.jpg" width="49%" alt="Companion launcher, Play page">
+  <img src="docs/screenshots/companion-multiplayer.jpg" width="49%" alt="Companion launcher, Multiplayer page">
+</p>
+
+Every screenshot is a real capture of the running game or launcher, with no editing beyond cropping the side bars. More, with notes on how each was taken, are in [Progress](Progress/README.md).
+
+## Status
+
+| Area | State |
+|---|---|
+| Campaign: all 22 missions, chapters 1-4 | **Start and play** on both renderers, no faults ([COVERAGE.md](COVERAGE.md)) |
+| Training: T1-T3 | **Start and play** on both renderers |
+| Missions played to a win | 1-1, 3-1 and 4-5 so far: the game unlocks the next mission and shows its briefing. More are being played |
+| Save and load | **Works** on both renderers |
+| Intro movies, briefings, menus | **Work** |
+| Hardware 3D renderer | **Preview**: all missions pass, but it has not had as much play as the original renderer |
+| Controller | **Works** |
+| LAN multiplayer, 2-3 players on one PC | **Works**: lobby, launch, players see each other, weapon fire replicates |
+| Multiplayer between two PCs, over a VPN or through UPnP | **Needs testing with real players** |
+| Deathmatch damage, kills, score screen | **Needs testing with real players** |
+| Clean-machine testing | **Not done yet** |
+| Public download | **None**: see below |
+
+Help wanted: if you own the game and can test multiplayer between two PCs, open an issue with what happened.
+
+## Getting it running
+
+There's no download: a playable build contains the game itself, so builds are never published. To build your own, you need:
+- an image of your own G-Nome CD (`G_NOME.BIN` + `.CUE`);
+- Windows;
+- Python, Git, CMake with Ninja, the MSVC x86 Build Tools and the .NET 10 SDK.
+
+1. Put your disc image in `G-Nome Disc Dump/`.
+2. Run `Setup.cmd`. It extracts the game data, generates the C, compiles the native game and builds the launcher.
+3. Run `Play.cmd`, or build a single self-contained `GNome.exe` with `python tools/build_bundle.py` and open that.
+
+Then:
+- `tools/build-native.cmd` rebuilds the native code after a change.
+- Extracted data, generated C and build output stay in ignored local folders.
+
+### Controls
+
+| Key | Action | Key | Action |
+|---|---|---|---|
+| Keypad + / - | Throttle up / down | 1-4 | Fire weapon 1-4 |
+| Ctrl+Enter / Enter | Full throttle / stop | Tab / E | Next target / nearest enemy |
+| Arrows | Turn and pitch | W | Auto-track target |
+| Space | Center torso | Backspace | Eject |
+| F1 / F2 | Network chat | Esc | Leave the mission |
+| F11 | Fullscreen | | |
+
+## How it works
+
+1. **Recompile.** pcrecomp disassembles each original 32-bit module and lifts every function to C. The C runs on pcrecomp's runtime, which provides the Windows and DirectX pieces the game uses, DirectPlay included.
+2. **Keep the game's brain.** The 7th Level script engine, mission scripts and data are the originals, running as they did in 1997.
+3. **Modern output.** Frames go through Direct3D 11. In Hardware 3D mode, RenderWare's polygons are sent to the GPU instead of the software rasteriser. HUD, cockpit and game logic stay exactly the same.
+4. **Small G-Nome-side fixes** live in `native/`. Fixes to the toolkit itself go upstream to pcrecomp, for example [sp00nznet/pcrecomp#272](https://github.com/sp00nznet/pcrecomp/pull/272) for multiplayer.
+
+Developers: start with [HANDOFF.md](HANDOFF.md) for the current state, exact toolkit revisions and how to reproduce every test. [VALIDATION.md](VALIDATION.md) has the test log, and [HARDWARE_PREVIEW.md](HARDWARE_PREVIEW.md) covers the GPU renderer.
+
+## Credits
+
+- **[DarkShadowRage](https://www.youtube.com/user/DarkShadowRage2)**: the reason this project exists. He asked for G-Nome to be brought back, supplied the game manual scans, reference card and launcher art, and kept the feedback coming. He also streams on Twitch, so go say hi.
+- **7th Level**: for making G-Nome in 1997.
+- **[pcrecomp](https://github.com/sp00nznet/pcrecomp)** by sp00nznet and contributors: the static recompilation toolkit this is built on.
+- **[Companion launcher](https://github.com/rages4calm/companion-launcher)**: the launcher shell.
+
+## Licence
+
+The project's own code is under the [MIT licence](LICENSE). Toolkits it fetches keep their own licences: [pcrecomp](https://github.com/sp00nznet/pcrecomp) (MIT) and [companion-launcher](https://github.com/rages4calm/companion-launcher) (MIT). G-Nome itself, its data, art, music and manual remain the property of their rights holders and are not part of this repository.
