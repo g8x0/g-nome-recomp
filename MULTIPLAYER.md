@@ -45,6 +45,13 @@ The test ran two G-Nome copies on one hidden desktop over loopback (`tools/net_d
    - G-NOME.EXE's `WinMain` calls `FindWindowA("VIEW_CLASS")` and exits if a game window already exists.
    - `GNOME_MULTI_INSTANCE=1` makes that lookup miss, so two copies can run on one PC (testing, or a same-PC LAN game). By default the original behaviour is unchanged.
 
+**Hosting checklist (0.1.10):**
+
+- Choosing PROTOCOL > Internet TCP/IP only picks the connection and returns to the NETWORK screen (black panel): in 1997 DirectPlay's own box asked for an address here; this build takes it from the launcher instead.
+- The host: *Tools > Allow multiplayer through Windows Firewall* once (`desktop/Firewall.cs`, elevated `--firewall <port>`). It adds port rules, TCP and UDP, every network type, and removes inbound block rules Windows saved for G-Nome's runtimes. The runtime is unpacked to a new folder (`GNome Data\Runtime\<id>`) for every version, so Windows' own per-program Allow is lost on each update and its prompt can hide behind a fullscreen game.
+- *Tools > What do I tell players?* (`desktop/Hosting.cs`): port, LAN address, firewall state, and on request the internet address (one request to Cloudflare's `/cdn-cgi/trace`), copied to the clipboard.
+- Over the internet the host's router must forward the port, TCP and UDP (discovery is UDP, the game is TCP), or the host uses UPnP or a VPN. A port check only answers while the game is hosting (in the lobby).
+
 **What then worked, end to end:**
 
 - **Host:** Network → Host → Internet TCP/IP, then the game name and the player's call sign, then the setup screen. The setup screen has maps (Last Defense, RedHot Bottleneck, King of the Hill), Deathmatch/Cooperative, Team Play, AI Players, HAWC Regeneration and Frag Limit. DONE opens the lobby.

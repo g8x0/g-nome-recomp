@@ -22,6 +22,9 @@ internal static class Program
                 Console.WriteLine(JsonSerializer.Serialize(stamp));Console.WriteLine("library: "+DiscLibrary.Ensure());return 0;}
             if(setupFrom>=0)return 2;
             if(args.Contains("--update-test"))return Updater.Test(new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)));   /* tests: GNOME_UPDATE_FEED, no dialogs */
+            if(Array.IndexOf(args,"--host-info")>=0){Console.WriteLine("lan: "+string.Join(", ",Hosting.LanAddresses()));Console.WriteLine("firewall 47700: "+Firewall.Allowed(47700));return 0;}   /* tests */
+            var firewall=Array.IndexOf(args,"--firewall");   /* elevated by Tools > Allow multiplayer through Windows Firewall */
+            if(firewall>=0&&firewall+1<args.Length)return Firewall.Apply(int.TryParse(args[firewall+1],out var fwPort)?fwPort:0);
             var fetchArt=Array.IndexOf(args,"--fetch-art");   /* tests: the key art from a disc without dialogs */
             if(fetchArt>=0&&fetchArt+1<args.Length){var failed=FirstRun.FetchArt(args[fetchArt+1]);Console.WriteLine(failed??"key art: "+DiscLibrary.Ensure());return failed is null?0:3;}
             var scans=Array.IndexOf(args,"--add-scans");   /* tests: the Add the manual scans tool without dialogs */
