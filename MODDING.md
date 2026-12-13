@@ -130,6 +130,8 @@ original. Only its drawing is swapped.
    position is the part's pivot, so a replacement that drifts away from it will swing around the wrong point.
    Keep the original in a hidden collection as a guide.
 3. UV-map and texture it. New textures can be any size; put them next to the `.obj` (or in a folder below it).
+   **Give a texture you paint a new file name.** A texture still named like the export
+   (`EC73634232995CF0_128x128.png`) means *the game's texture*: see below.
 4. **File > Export > Wavefront (.obj)** with:
    - **Forward axis: -Z**, **Up axis: Y** (the same as the import)
    - **Limit to: Selected only** (select only your replacement, not the hidden original)
@@ -145,6 +147,13 @@ original. Only its drawing is swapped.
 - Materials from the `.mtl`: **`map_Kd`** (the texture: any image Windows opens; alpha below 50% is a hole),
   **`Kd`** (a colour, multiplied with the texture), **`d`** / **`Tr`** (opacity below 1 blends).
   Other material settings are ignored.
+- **The game's own materials.** A material whose texture file is still named by its texture name (as exported),
+  or an exported `solid_RRGGBB` colour you have not changed, wears what the original object wears **in the
+  mission being played**: that mission's colours, the texture's animation, and any texture-pack replacement for
+  it. One shape is often shared by missions that paint it differently (the same ground is sand in one mission
+  and snow in another), so a reshaped model keeps the right look everywhere. If a mission's object wears a
+  different texture from the one you exported, the material in the same place in the `.mtl` is used. The PNG
+  beside the export is a picture for your 3D program, in the colours of the mission it was exported in.
 - Normals: used if the file has them (`vn`). If not, smooth normals are made.
 - Lighting is the game's: each frame your model is lit from how the game lit the original's polygons that
   frame, by direction, so it darkens with distance and turns with the light like everything around it.

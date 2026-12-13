@@ -255,10 +255,13 @@ static void export_model(clump_info *e, const uint32_t *pal) {
 }
 
 /* ------------------------------------------------------------ replacement models */
-typedef struct { gpu3d_tex *tex; float kd[3], d; uint32_t first, count; } mesh_part; /* indices [first, first+count) */
+/* A part using one of the game's own materials (as exported: a texture file named by its texture name, or an
+   unedited solid_RRGGBB colour) wears what the original object wears in this mission (slot: its place among
+   those materials in the .mtl, for a shape that wears other textures elsewhere); other parts are drawn as given. */
+typedef struct { gpu3d_tex *tex; float kd[3], d; uint32_t first, count; uint64_t game_tex; uint32_t rgb; int slot; } mesh_part; /* indices [first, first+count) */
 typedef struct {
     uint64_t hash; wchar_t *path; int state; /* 0 not loaded, 1 loaded, -1 failed */
-    float *pos, *nrm, *uv; uint32_t nverts; uint32_t *idx; uint32_t nidx; mesh_part *parts; int nparts;
+    float *pos, *nrm, *uv; uint32_t nverts; uint32_t *idx; uint32_t nidx; mesh_part *parts; int nparts, game;
 } model;
 #define MODELS 2048
 static model models[MODELS]; static int model_count;
@@ -296,7 +299,7 @@ static int model_for(uint64_t hash) { for (int i = 0; i < model_count; i++) if (
 
 /* --- a small, strict OBJ + MTL reader (v, vt, vn, f with any polygon size and
    negative indices, usemtl, mtllib; newmtl, Kd, d, Tr, map_Kd). */
-typedef struct { char name[128]; float kd[3], d; wchar_t map[MAX_PATH]; } mtl_entry;
+typedef struct { char name[128]; float kd[3], d; wchar_t map[MAX_PATH]; uint64_t game_tex; } mtl_entry;
 typedef struct { void *p; size_t n, cap, size; } vec;
 static int push(vec *v, const void *item) {
     if (v->n == v->cap) { size_t c = v->cap ? v->cap * 2 : 256; void *q = realloc(v->p, c * v->size); if (!q) return 0; v->p = q; v->cap = c; }
@@ -320,9 +323,22 @@ static void read_mtl(const wchar_t *path, vec *mats) {
             wchar_t w[MAX_PATH]; MultiByteToWideChar(CP_UTF8, 0, name, -1, w, MAX_PATH);
             for (wchar_t *q = w; *q; q++) if (*q == L'/') *q = L'\\';
             if (w[1] == L':' || w[0] == L'\\') wcsncpy(cur->map, w, MAX_PATH - 1); else _snwprintf(cur->map, MAX_PATH, L"%s\\%s", dir, w);
+            /* <16 hex>_<w>x<h>.<ext>: the game's texture, as exported */
+            const wchar_t *b = wcsrchr(cur->map, L'\\'); b = b ? b + 1 : cur->map; uint64_t h = 0; int i = 0;
+            for (; i < 16 && hexval(b[i]) >= 0; i++) h = h << 4 | (unsigned)hexval(b[i]);
+            unsigned tw, th; wchar_t dot;
+            cur->game_tex = i == 16 && swscanf(b + 16, L"_%ux%u%lc", &tw, &th, &dot) == 3 && dot == L'.' ? h : 0;
         }
     }
     fclose(f);
+}
+/* One of the game's own materials, as exported and not recoloured: a texture by its texture name, or
+   solid_RRGGBB whose Kd is still that colour (*rgb). */
+static int game_mat(const mtl_entry *e, uint32_t *rgb) {
+    *rgb = 0; if (e->game_tex) return 1;
+    unsigned c; if (e->map[0] || sscanf(e->name, "solid_%6x", &c) != 1 || strlen(e->name) != 12) return 0;
+    for (int k = 0; k < 3; k++) if (fabsf(e->kd[k] * 255 - (float)(c >> (16 - 8 * k) & 255)) > 0.6f) return 0;
+    *rgb = c; return 1;
 }
 typedef struct { int v, t, n; } corner;
 static int load_model(model *m) {
@@ -397,8 +413,10 @@ static int load_model(model *m) {
                 uint32_t first = m->nidx;
                 for (size_t t = 0; t < tris && remap; t++) if (fm[t] == mi) { m->idx[m->nidx++] = remap[t * 3]; m->idx[m->nidx++] = remap[t * 3 + 1]; m->idx[m->nidx++] = remap[t * 3 + 2]; }
                 if (m->nidx == first) continue;
-                mesh_part *pt = &m->parts[np++]; pt->first = first; pt->count = m->nidx - first; pt->kd[0] = pt->kd[1] = pt->kd[2] = 1; pt->d = 1;
+                mesh_part *pt = &m->parts[np++]; pt->first = first; pt->count = m->nidx - first; pt->kd[0] = pt->kd[1] = pt->kd[2] = 1; pt->d = 1; pt->slot = -1;
                 if (mi >= 0) { mtl_entry *e = (mtl_entry *)mats.p + mi; memcpy(pt->kd, e->kd, 12); pt->d = e->d;
+                    if (game_mat(e, &pt->rgb)) { pt->game_tex = e->game_tex; pt->slot = 0; m->game++;
+                        for (int j = 0; j < mi; j++) { uint32_t x; pt->slot += game_mat((mtl_entry *)mats.p + j, &x); } }
                     if (e->map[0]) { unsigned w, h; pt->tex = gnome_texmod_load(e->map, &w, &h); if (!pt->tex) fprintf(stderr, "[models] %ls: could not load texture %ls\n", m->path, e->map); } }
             }
             m->nparts = np; ok = np > 0; free(remap);
@@ -418,7 +436,8 @@ static model *model_get(int i) {
 
 /* ------------------------------------------------------------ this scene */
 #define SAMPLES 256
-typedef struct { uint32_t clump; int model; float ltm[16]; int nsamples; float sn[SAMPLES][3]; float st[SAMPLES][3]; } scene_clump;
+#define MATS 32
+typedef struct { uint32_t clump; int model; float ltm[16]; int nsamples; float sn[SAMPLES][3]; float st[SAMPLES][3]; int nm; uint32_t mm[MATS]; } scene_clump;
 #define SCENE_CLUMPS 512
 static scene_clump scene[SCENE_CLUMPS]; static int scene_count;
 static const uint32_t *pal_now; static uint32_t lut_now; static int pal_steady;
@@ -467,7 +486,15 @@ int gnome_model_polygon(uint32_t p, int level) {
         if (scene_count >= SCENE_CLUMPS) return 0;
         s = &scene[scene_count++]; s->clump = c; s->model = e->model; s->nsamples = 0;
         for (int k = 0; k < 16; k++) s->ltm[k] = realf(c + k * 4);
-        if (s->model >= 0 && !model_get(s->model)) { s->model = -1; e->model = -1; }
+        model *rm = s->model >= 0 ? model_get(s->model) : NULL;
+        if (s->model >= 0 && !rm) { s->model = -1; e->model = -1; }
+        /* The object's materials in polygon order (the export's order), for the parts that wear them. */
+        s->nm = 0;
+        if (rm && rm->game) for (uint32_t k = 0; k < e->np && s->nm < MATS; k++) {
+            uint32_t mt = MEM32(poly_at(c, k)); if (!readable(mt, 32)) continue;
+            int seen = 0; for (int j = 0; j < s->nm; j++) if (s->mm[j] == mt) { seen = 1; break; }
+            if (!seen) s->mm[s->nm++] = mt;
+        }
     }
     if (s->model < 0) return 0;
     /* A lighting sample: this polygon's object-space normal and its light. */
@@ -546,9 +573,28 @@ void gnome_model_scene_draw(const gnome_model_view *view) {
             o->u = m->uv[i * 2]; o->v = m->uv[i * 2 + 1];
             light(s, m->nrm + i * 3, lt + i * 3); o->r = lt[i * 3]; o->g = lt[i * 3 + 1]; o->b = lt[i * 3 + 2];
         }
+        /* What the object wears now: its textures live (this mission's colours, animation, texture packs) and
+           its colours from this palette, without repeats, in the export's order. */
+        uint64_t lkey[MATS]; gpu3d_tex *ltex[MATS]; uint32_t lrgb[MATS]; int nl = 0;
+        for (int i = 0; i < s->nm; i++) {
+            uint32_t mt = s->mm[i], t = MEM32(mt + 28); uint64_t key = 0; gpu3d_tex *g = NULL; uint32_t rgb = 0;
+            if (t && texture_ok(t)) { g = gnome_gpu_live_texture(t, &key); if (!key) { wchar_t nm[64]; texture_name(t, nm, 64, &key); } }
+            else rgb = solid_rgb(mt, pal_now);
+            int dup = 0; for (int j = 0; j < nl; j++) if (lkey[j] == key && lrgb[j] == rgb && !!ltex[j] == !!g) { dup = 1; break; }
+            if (!dup) { lkey[nl] = key; ltex[nl] = g; lrgb[nl] = rgb; nl++; }
+        }
         for (int pi = 0; pi < m->nparts; pi++) {
             mesh_part *pt = &m->parts[pi]; int nv = 0, ni = 0;
-            gpu3d_state st = {.tex = pt->tex, .linear = 1, .perspective = 1, .colorkey = 1, .texop = 2, .cull = 1, .ztest = 1, .zwrite = pt->d >= 1, .zfunc = 4};
+            gpu3d_tex *tex = pt->tex; float kd[3] = {pt->kd[0], pt->kd[1], pt->kd[2]};
+            if (pt->slot >= 0) {
+                int j = -1;
+                for (int k = 0; k < nl && j < 0; k++) if (pt->game_tex ? lkey[k] == pt->game_tex : !lkey[k] && lrgb[k] == pt->rgb) j = k;
+                if (j < 0 && pt->slot < nl) j = pt->slot;
+                if (j >= 0 && lkey[j]) { if (ltex[j]) tex = ltex[j]; if (!pt->game_tex) kd[0] = kd[1] = kd[2] = 1; }
+                else if (j >= 0) { tex = NULL; for (int k = 0; k < 3; k++) kd[k] = (lrgb[j] >> (16 - 8 * k) & 255) / 255.0f; }
+                else if (pt->game_tex) { gpu3d_tex *r = gnome_texmod_replacement(pt->game_tex); if (r) tex = r; }
+            }
+            gpu3d_state st = {.tex = tex, .linear = 1, .perspective = 1, .colorkey = 1, .texop = 2, .cull = 1, .ztest = 1, .zwrite = pt->d >= 1, .zfunc = 4};
             if (pt->d < 1) { st.blend = 1; st.src = 5; st.dst = 6; }
             unsigned alpha = (unsigned)(fminf(fmaxf(pt->d, 0), 1) * 255 + 0.5f);
             for (uint32_t t = 0; t < pt->count; t += 3) {
@@ -564,7 +610,7 @@ void gnome_model_scene_draw(const gnome_model_view *view) {
                 for (int k = 0; k < n; k++) {
                     cv *q = &a[k]; float rhw = 1 / q->z, sx = view->vw * q->x * rhw, sy = view->vh * q->y * rhw, depth = 1 - 0.1f * rhw;
                     if (depth < 0) depth = 0; if (depth > 1) depth = 1;
-                    unsigned R = (unsigned)fminf(q->r * pt->kd[0] * 255 + 0.5f, 255), G = (unsigned)fminf(q->g * pt->kd[1] * 255 + 0.5f, 255), B = (unsigned)fminf(q->b * pt->kd[2] * 255 + 0.5f, 255);
+                    unsigned R = (unsigned)fminf(q->r * kd[0] * 255 + 0.5f, 255), G = (unsigned)fminf(q->g * kd[1] * 255 + 0.5f, 255), B = (unsigned)fminf(q->b * kd[2] * 255 + 0.5f, 255);
                     ov[nv + k] = (gpu3d_vertex){view->vx + view->vw * 0.5f + (sx - view->vw * 0.5f) * view->wide, view->vy + view->vh * 0.5f + (sy - view->vh * 0.5f) * view->wide_y,
                                                 depth, rhw, alpha << 24 | R << 16 | G << 8 | B, 0, q->u, q->v};
                 }

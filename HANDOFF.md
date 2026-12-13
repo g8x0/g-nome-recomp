@@ -234,3 +234,18 @@ Input: +/-throttle, Left/Rightyaw, Up/Downguntilt, held 1-4 fire mounts 1-4 (Spa
 - https://github.com/dotnet/docs/blob/main/docs/core/deploying/single-file/overview.md ; https://github.com/dotnet/docs/blob/main/docs/core/deploying/trimming/incompatibilities.md ; docs/core/project-sdk/msbuild-props.md. WinForms self-contained, no trimming.
 - https://learn.microsoft.com/en-us/windows/win32/api/_direct3d11/ consulted via Context7 for sampler/GenerateMips. Actual pinned gpu3d source supplies filtering/mipmap implementation.
 
+
+### 2026-12-13: mods tested on every mission
+
+- **All 25 missions (22 + 3 training), Hardware 3D:** exact-copy texture pack, inverted texture pack, exact-copy model
+  pack. Every mission reached play, 0 faults, 0 GPU fallbacks, about 29-30 fps with and without mods.
+- **Fixed:** a replaced model drew the PNG saved at export, in the colours of the mission it was exported in. Models are
+  named by shape and missions share shapes, so snow and grass missions got desert ground. A material still using a
+  game texture by its exported file name (or an unedited `solid_RRGGBB`) now wears what the original object wears that
+  frame (`gnome_gpu_live_texture` in rw_gpu_live.c: live palette, animation, texture packs); matched by texture name,
+  else by its place among the game materials in the .mtl. MODDING.md explains it.
+- **Textures are fine across palettes:** snow and desert ground have different texture names, so no collisions.
+- **Faster tests:** `tools/mission_run.py --jobs 5` runs missions in parallel (own hidden desktop and user data each;
+  frame rate stays about 30 fps, so fps numbers still hold). `--pack <user data> --swap` links a pack in during play,
+  so one run gives plain and modded shots (`plain-vs-modded.png`, fps either side, colour shift). All 25 missions take
+  about 5 minutes (was 30 per pass, 60 for a plain/modded pair).

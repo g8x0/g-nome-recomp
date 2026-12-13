@@ -150,6 +150,7 @@ static void wide_sky(void){
     int by=vy+vh-1;if(by>=H)by=H-1;uint32_t floor=palette[under8[by*W+vx+vw/2]]&0xFFFFFF;
     sky_quad(x0,bottom,x1,2.0f*H,0,0,0,0,NULL,0xFF000000u|floor);
 }
+static int last_slot=-1;   /* the cache slot texture() last returned, for gnome_gpu_live_texture */
 static gpu3d_tex *texture(uint32_t t,int level,uint32_t *tint){
     if(!readable(t,24))return NULL;uint32_t r=MEM32(t+20);if(!readable(r,20)||MEM32(r+12)!=8)return NULL;
     unsigned w=MEM32(r+4),h=MEM32(r+8),pitch=MEM32(r+16),pixels=MEM32(t+4),frames=MEM32(t+8);
@@ -166,7 +167,7 @@ static gpu3d_tex *texture(uint32_t t,int level,uint32_t *tint){
         if(hash!=cache[slot].hash||pixels!=cache[slot].pixels||!(cache[slot].gpu||cache[slot].repl)){
             const uint8_t *px=(const uint8_t*)(uintptr_t)pixels;
             cache[slot].repl=NULL;cache[slot].tint=0xFFFFFFFFu;
-            if(gnome_texmod_wanted()){
+            if(gnome_texmod_wanted()||gnome_model_wanted()){   /* names also let replacement models find their textures */
                 /* Texture modding (texmod.c): export, and a replacement drawn
                    at its own size. The game lights a polygon by remapping the
                    palette (level); a replacement gets that lighting as a tint,
@@ -192,8 +193,14 @@ static gpu3d_tex *texture(uint32_t t,int level,uint32_t *tint){
             gnome_texmod_dump(cache[slot].th,(const uint8_t*)(uintptr_t)pixels,w,h,pitch,palette);cache[slot].dumped=1;}
         cache[slot].used=frame;
     }
-    *tint=cache[slot].tint;
+    *tint=cache[slot].tint;last_slot=slot;
     return cache[slot].repl?cache[slot].repl:cache[slot].gpu;
+}
+/* For replacement models (modelmod.c): a game texture as it is now, unshaded (the model is lit
+   by its vertices), or its texture-pack replacement; *name is its texture name (0 if unknown). */
+gpu3d_tex *gnome_gpu_live_texture(uint32_t t,uint64_t *name){
+    uint32_t tint;last_slot=-1;gpu3d_tex *g=texture(t,-1,&tint);
+    *name=g&&last_slot>=0?cache[last_slot].th:0;return g;
 }
 void gnome_gpu_live_begin(uint32_t c){
     if(tracing())fprintf(stderr,"[gpu-trace] t=%lu begin camera=%08X main=%08X state=%u\n",GetTickCount(),c,MEM32(0x1013CF58),MEM16(0x1013CF40));
