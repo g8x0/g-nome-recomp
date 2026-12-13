@@ -35,8 +35,9 @@
    picture are drawn too.
 
    Layering. The game composes the screen in 8 bits and only recomposes what
-   changed, so the replacements keep a map of which replaced picture drew
-   each screen pixel last (owner). At present a pixel stays the replacement's
+   changed, so the replacements keep a map of which picture drew each
+   screen pixel last (owner), replaced or not: a replacement added while
+   playing takes over what is already on screen at once. At present a pixel stays the replacement's
    only while the game's screen still shows that picture's own colour there;
    anything drawn over it since (text, a gauge needle, a cursor) shows
    through. Replacements are drawn in the order the game drew them, between
@@ -100,7 +101,7 @@ typedef struct {
     float ref[3];                                        /* brightest palette light over its pixels so far */
     uint32_t counts_n; uint16_t used[256];               /* indices it uses (for the tint), up to 256 */
     int exported; unsigned drawn_gen; int drawn_x, drawn_y;
-    uint16_t last_id; int last_x, last_y, last_mf;     /* its latest placement (a redraw in place reuses it) */
+    uint16_t last_id; uint32_t last_seq; int last_x, last_y, last_mf; /* its latest placement (a redraw in place reuses it) */
 } bitmap;
 #define BITMAPS 4096u
 static bitmap bitmaps[BITMAPS];
@@ -208,11 +209,22 @@ static void export_bitmap(bitmap *b, int x, int y) {
 }
 
 /* ------------------------------------------------------------ placements and owners */
-typedef struct { bitmap *b; int x, y, mirror, flip; } placement;
+/* Every picture the game puts on the screen is a placement, replaced or not: a replacement installed while
+   playing then takes over what is already showing (a cockpit is drawn once per mission). A slot is reused only
+   once no pixel is its (pixels); seq is the order the game drew them in. */
+typedef struct { bitmap *b; int x, y, mirror, flip; uint32_t seq, pixels; } placement;
 #define PLACES 4096u
-static placement places[PLACES]; static uint16_t next_place = 1;
+static placement places[PLACES]; static uint16_t next_slot = 1; static uint32_t next_seq = 1;
 static uint16_t owner[SW * SH];    /* 0: none; else a placement */
 static int owners_any;
+static uint16_t new_place(void) {
+    for (unsigned n = 0; n < PLACES; n++) {
+        uint16_t id = next_slot; next_slot = (uint16_t)(next_slot + 1 < PLACES ? next_slot + 1 : 1);
+        if (!places[id].pixels) return id;
+    }
+    /* every slot shows something (not seen in play): start the map again */
+    memset(owner, 0, sizeof owner); for (unsigned i = 0; i < PLACES; i++) places[i].pixels = 0; return new_place();
+}
 
 static int load_tex(bitmap *b) {
     if (b->loaded) return b->loaded > 0;
@@ -229,22 +241,23 @@ static int load_tex(bitmap *b) {
 }
 
 static void place(bitmap *b, int x, int y, int cx0, int cy0, int cx1, int cy1, int mirror, int flip) {
-    if (!b || b->file < 0) return;
+    if (!b) return;
     /* The game repaints pieces of a picture already on screen (the background behind a button that changed):
        that is the same placement, so it keeps its place in the draw order instead of jumping on top. */
     uint16_t id; int mf = mirror | flip << 1;
-    if (b->last_id && b->last_x == x && b->last_y == y && b->last_mf == mf && places[b->last_id % PLACES].b == b && (uint16_t)(next_place - b->last_id) < PLACES)
+    if (b->last_id && b->last_x == x && b->last_y == y && b->last_mf == mf && places[b->last_id].b == b && places[b->last_id].seq == b->last_seq)
         id = b->last_id;
     else {
-        id = next_place++; if (!next_place) { memset(owner, 0, sizeof owner); next_place = 1; id = next_place++; }
-        b->last_id = id; b->last_x = x; b->last_y = y; b->last_mf = mf;
+        id = new_place(); places[id].seq = next_seq++; places[id].pixels = 0;
+        b->last_id = id; b->last_seq = places[id].seq; b->last_x = x; b->last_y = y; b->last_mf = mf;
     }
-    placement *p = &places[id % PLACES]; p->b = b; p->x = x; p->y = y; p->mirror = mirror; p->flip = flip;
+    placement *p = &places[id]; p->b = b; p->x = x; p->y = y; p->mirror = mirror; p->flip = flip;
     if (cx0 < x) cx0 = x; if (cy0 < y) cy0 = y; if (cx1 > x + (int)b->w) cx1 = x + (int)b->w; if (cy1 > y + (int)b->h) cy1 = y + (int)b->h;
     if (cx0 < 0) cx0 = 0; if (cy0 < 0) cy0 = 0; if (cx1 > SW) cx1 = SW; if (cy1 > SH) cy1 = SH;
     for (int sy = cy0; sy < cy1; sy++) {
         int by = sy - y; if (flip) by = (int)b->h - 1 - by;
-        for (int sx = cx0; sx < cx1; sx++) { int bx = sx - x; if (mirror) bx = (int)b->w - 1 - bx; if (b->px[(size_t)by * b->w + bx]) owner[sy * SW + sx] = id; }
+        for (int sx = cx0; sx < cx1; sx++) { int bx = sx - x; if (mirror) bx = (int)b->w - 1 - bx;
+            if (b->px[(size_t)by * b->w + bx]) { uint16_t *o = &owner[sy * SW + sx]; if (*o != id) { if (*o) places[*o].pixels--; *o = id; p->pixels++; } } }
     }
     owners_any = 1;
 }
@@ -263,6 +276,10 @@ void gnome_art_blit(uint32_t dst, uint32_t bmp, int w, int h, int dx, int dy, in
 
 /* ------------------------------------------------------------ present */
 static int n_draw; static uint16_t order_g[PLACES]; static uint32_t pal_draw[256];
+/* Where the 3D view shows (the frame's pixels that came in as the key): a replacement does not cover what its
+   original has hidden behind the 3D (a loading screen left in the game's 2D behind the view), only where the
+   original is clear (its soft edges). */
+static uint8_t is3d[SW * SH]; static int any3d;
 /* Brightness references are per palette source: menus (GDI palette) and missions (DirectDraw palette) light the
    same picture differently, so a switch starts the references again. */
 void gnome_art_source(int source) {
@@ -283,26 +300,39 @@ int gnome_art_present(uint32_t *over, const uint32_t *palette, uint32_t key) {
     if (watch && watch != INVALID_HANDLE_VALUE && WaitForSingleObject(watch, 0) == WAIT_OBJECT_0) { FindNextChangeNotification(watch); reload_due = now + 400 | 1; }
     if (reload_due && (int32_t)(now - reload_due) >= 0) { reload_due = 0; fprintf(stderr, "[art] Art\\Replace changed: reloading\n"); rescan(); }
     if (!owners_any || !file_count) return 0;
+    any3d = 0; for (int i = 0; i < SW * SH; i++) any3d |= is3d[i] = (over[i] & 0xFFFFFF) == (key & 0xFFFFFF);
     /* Which placements still show: a pixel stays owned while the screen shows the placement's own colour there. */
-    static uint8_t live[65536]; uint16_t *order = order_g; int n_live = 0; memset(live, 0, sizeof live);
-    int any = 0;
+    static uint8_t live[PLACES]; uint16_t *order = order_g; int n_live = 0; memset(live, 0, sizeof live);
+    int any = 0, owned = 0;
     for (int i = 0; i < SW * SH; i++) {
         uint16_t id = owner[i]; if (!id) continue;
-        placement *p = &places[id % PLACES]; bitmap *b = p->b;
-        int sx = i % SW, sy = i / SW, bx = sx - p->x, by = sy - p->y; if (p->mirror) bx = (int)b->w - 1 - bx; if (p->flip) by = (int)b->h - 1 - by;
-        if (!b || bx < 0 || by < 0 || bx >= (int)b->w || by >= (int)b->h || (over[i] & 0xFFFFFF) != (palette[b->px[(size_t)by * b->w + bx]] & 0xFFFFFF)) { owner[i] = 0; continue; }
-        if (!live[id]) { if (!load_tex(b)) { owner[i] = 0; continue; } live[id] = 1; if (n_live < (int)PLACES) order[n_live++] = id; }
+        placement *p = &places[id]; bitmap *b = p->b;
+        int sx = i % SW, sy = i / SW, bx = b ? sx - p->x : -1, by = sy - p->y; if (b && p->mirror) bx = (int)b->w - 1 - bx; if (b && p->flip) by = (int)b->h - 1 - by;
+        if (!b || !b->px || bx < 0 || by < 0 || bx >= (int)b->w || by >= (int)b->h || (over[i] & 0xFFFFFF) != (palette[b->px[(size_t)by * b->w + bx]] & 0xFFFFFF)) { owner[i] = 0; p->pixels--; continue; }
+        owned = 1;
+        if (b->file < 0) continue;                       /* showing, not replaced: kept for a replacement added later */
+        if (!live[id]) { if (!load_tex(b)) continue; live[id] = 1; if (n_live < (int)PLACES) order[n_live++] = id; }
         over[i] = key; any = 1;
     }
-    if (!any) { owners_any = 0; return 0; }
-    /* Drawn in the order the game drew them (ids wrap at 65535: then by age). */
-    for (int i = 1; i < n_live; i++) { uint16_t v = order[i]; int j = i; while (j > 0 && (uint16_t)(order[j - 1] - next_place) > (uint16_t)(v - next_place)) { order[j] = order[j - 1]; j--; } order[j] = v; }
+    if (!owned) owners_any = 0;
+    if (!any) return 0;
+    /* Drawn in the order the game drew them. */
+    for (int i = 1; i < n_live; i++) { uint16_t v = order[i]; int j = i; while (j > 0 && places[order[j - 1]].seq > places[v].seq) { order[j] = order[j - 1]; j--; } order[j] = v; }
     n_draw = n_live; memcpy(pal_draw, palette, sizeof pal_draw); return n_live;
+}
+/* Part [sx0,sx1]x[sy0,sy1] of a picture drawn over [x0,x1]x[y0,y1] with texture corners u0,u1 / v0,v1. */
+static void quad(const gpu3d_state *st, uint32_t color, float x0, float x1, float y0, float y1, float u0, float u1, float v0, float v1,
+                 float sx0, float sx1, float sy0, float sy1) {
+    float ua = u0 + (u1 - u0) * (sx0 - x0) / (x1 - x0), ub = u0 + (u1 - u0) * (sx1 - x0) / (x1 - x0);
+    float va = v0 + (v1 - v0) * (sy0 - y0) / (y1 - y0), vb = v0 + (v1 - v0) * (sy1 - y0) / (y1 - y0);
+    gpu3d_vertex q[4] = {{sx0, sy0, 0, 1, color, 0, ua, va}, {sx1, sy0, 0, 1, color, 0, ub, va}, {sx1, sy1, 0, 1, color, 0, ub, vb}, {sx0, sy1, 0, 1, color, 0, ua, vb}};
+    uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
+    gpu3d_triangles(q, 4, idx, 6, st);
 }
 void gnome_art_draw(void) {
     const uint32_t *palette = pal_draw; uint16_t *order = order_g;
     for (int k = 0; k < n_draw; k++) {
-        placement *p = &places[order[k] % PLACES]; bitmap *b = p->b;
+        placement *p = &places[order[k]]; bitmap *b = p->b;
         /* Tint: the palette's light over this picture's colours now, over the brightest seen. */
         double s[3] = {0}; for (uint32_t i = 0; i < b->counts_n; i++) { uint32_t c = palette[b->used[i]]; s[0] += c >> 16 & 255; s[1] += c >> 8 & 255; s[2] += c & 255; }
         float tint[3]; for (int c = 0; c < 3; c++) { if (s[c] > b->ref[c]) b->ref[c] = (float)s[c]; tint[c] = b->ref[c] > 0 ? (float)(s[c] / b->ref[c]) : 1; }
@@ -312,10 +342,29 @@ void gnome_art_draw(void) {
         float want = (float)b->h * b->tw / (b->th ? b->th : 1), extra = want - b->w;
         if (extra > 0.5f || extra < -0.5f) { int a = files[b->file].anchor; if (a == 0) { x0 -= extra / 2; x1 += extra / 2; } else if (a < 0) x1 += extra; else x0 -= extra; }
         float u0 = p->mirror ? 1.f : 0.f, u1 = p->mirror ? 0.f : 1.f, v0 = p->flip ? 1.f : 0.f, v1 = p->flip ? 0.f : 1.f;
-        gpu3d_vertex q[4] = {{x0, y0, 0, 1, color, 0, u0, v0}, {x1, y0, 0, 1, color, 0, u1, v0}, {x1, y1, 0, 1, color, 0, u1, v1}, {x0, y1, 0, 1, color, 0, u0, v1}};
-        uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
         gpu3d_state st = {.tex = b->tex, .linear = 1, .clamp = 1, .texop = 2, .cull = 1, .blend = 1, .src = 2, .dst = 6};
-        gpu3d_triangles(q, 4, idx, 6, &st);
+        /* Bands of whole rows, or a row in pieces where the original is hidden behind the 3D. */
+        int band = p->y, rows_end = p->y + (int)b->h;
+        for (int r = p->y; r <= rows_end; r++) {
+            int skip0[64], skip1[64], ns = 0;
+            if (r < rows_end && any3d && r >= 0 && r < SH) {
+                int by = r - p->y; if (p->flip) by = (int)b->h - 1 - by;
+                int a0 = p->x < 0 ? 0 : p->x, a1 = p->x + (int)b->w > SW ? SW : p->x + (int)b->w;
+                for (int x = a0; x < a1; x++) {
+                    int bx = x - p->x; if (p->mirror) bx = (int)b->w - 1 - bx;
+                    int hide = is3d[r * SW + x] && b->px[(size_t)by * b->w + bx];
+                    if (hide) { if (ns && skip1[ns - 1] == x) skip1[ns - 1] = x + 1; else if (ns < 64) { skip0[ns] = x; skip1[ns] = x + 1; ns++; } else skip1[ns - 1] = x + 1; }
+                }
+            }
+            if (!ns && r < rows_end) continue;
+            /* rows band..r-1 whole */
+            if (r > band) quad(&st, color, x0, x1, y0, y1, u0, u1, v0, v1, x0, x1, (float)band, (float)r);
+            if (r == rows_end) break;
+            /* row r in the pieces between its hidden runs */
+            float from = x0;
+            for (int k = 0; k <= ns; k++) { float to = k < ns ? (float)skip0[k] : x1; if (to > from) quad(&st, color, x0, x1, y0, y1, u0, u1, v0, v1, from, to, (float)r, (float)r + 1); if (k < ns) from = (float)skip1[k]; }
+            band = r + 1;
+        }
     }
 }
 int gnome_art_wanted(void) { return active(); }

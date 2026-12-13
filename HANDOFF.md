@@ -249,3 +249,16 @@ Input: +/-throttle, Left/Rightyaw, Up/Downguntilt, held 1-4 fire mounts 1-4 (Spa
   frame rate stays about 30 fps, so fps numbers still hold). `--pack <user data> --swap` links a pack in during play,
   so one run gives plain and modded shots (`plain-vs-modded.png`, fps either side, colour shift). All 25 missions take
   about 5 minutes (was 30 per pass, 60 for a plain/modded pair).
+
+### 2026-12-13: 2D art tested on every mission
+
+- **All 25 missions:** exported (540 different pictures), then an inverted 2x pack on Hardware 3D (swapped in during
+  play and present from the start) and on Original (from the start), plus the menus on both. 0 faults, 0 fallbacks,
+  29-30 fps with and without the pack.
+- **Fixed (artmod.c): a picture added while playing only showed where the game redrew.** Only replaced pictures were
+  recorded in the pixel owner map, and the cockpit is drawn once per mission. Every placement is now recorded; an
+  unreplaced one is kept, not drawn, so a reload takes over what is on screen. Slots are reused only when no pixel is
+  theirs (`pixels`), and draw order is a 32-bit `seq` (the 16-bit id wrap could reorder long-lived pictures).
+- **Fixed: a replaced loading screen showed through the 3D view** (also before, in a few missions with the pack present
+  from the start). A replacement was drawn as one rectangle if any pixel still showed; now rows are cut where the
+  original is opaque but hidden behind the 3D (`is3d`: pixels that come in as the key), so soft edges over the 3D stay.

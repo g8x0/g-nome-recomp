@@ -125,7 +125,7 @@ def run_one(index, name, out, a):
         if a.pack:
             # The pack is linked in (a junction, nothing copied): from the start, or with --swap while playing,
             # where the game reloads it on its own; shots before the swap are plain, after it modded.
-            for kind in ('Models', 'Textures'):
+            for kind in ('Models', 'Textures', 'Art'):
                 src = Path(a.pack) / kind / 'Replace'
                 if src.is_dir(): (ud / kind / 'Replace').mkdir(parents=True, exist_ok=True); links.append((src, ud / kind / 'Replace' / 'pack'))
             if not a.swap:
@@ -193,7 +193,7 @@ def main():
     ap.add_argument('output'); ap.add_argument('--renderer', default='hardware', choices=['hardware', 'original'])
     ap.add_argument('--play', type=float, default=45); ap.add_argument('--missions', default='all')
     ap.add_argument('--jobs', type=int, default=1, help='missions at once (frame rates are only comparable with 1)')
-    ap.add_argument('--pack', help='a user data folder whose Models\\Replace and Textures\\Replace are the pack')
+    ap.add_argument('--pack', help='a user data folder whose Models, Textures and Art Replace folders are the pack')
     ap.add_argument('--swap', action='store_true', help='link the pack in during play: plain and modded in one run')
     ap.add_argument('--swap-at', type=float, default=19.5, help='seconds after LAUNCH (shots are at 12, 17, 22...)')
     a = ap.parse_args()
