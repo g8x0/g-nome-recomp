@@ -27,3 +27,13 @@ text=text[:start]+'extern const char *gnome_presentation_ini(void);\nconst char*
 out=root/'build/present.c'
 if not out.exists() or out.read_text()!=text:
     out.write_text(text)
+
+# Hardware 3D: "Stretch to fill" (GNOME_ASPECT=stretch) makes the picture the whole window, as present_fit
+# does for the Original renderer when each frame carries the window's aspect (graphics.c show_bitmap).
+text=(root/'.tools/pcrecomp/runtime/gpu3d/gpu3d.c').read_text()
+needle='    G.pic.left = (bw - w) / 2, G.pic.top = (bh - h) / 2,'
+if text.count(needle)!=1:raise RuntimeError('Review gpu3d layout() before building.')
+text=text.replace(needle,'    { extern int gnome_gpu_stretch(void); if (gnome_gpu_stretch()) w = bw, h = bh; }\n'+needle)
+text=text.replace('#include "gpu3d.h"','#include "'+(root/'.tools/pcrecomp/runtime/gpu3d/gpu3d.h').as_posix()+'"')
+out=root/'build/gpu3d.c'
+if not out.exists() or out.read_text()!=text:out.write_text(text)

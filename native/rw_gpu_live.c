@@ -104,6 +104,38 @@ static unsigned palette_steady; /* scenes the palette has not changed for (expor
 static int readable(uint32_t p,size_t n){MEMORY_BASIC_INFORMATION m;return p&&VirtualQuery((void*)(uintptr_t)p,&m,sizeof m)==sizeof m&&m.State==MEM_COMMIT&&!(m.Protect&(PAGE_NOACCESS|PAGE_GUARD))&&(uintptr_t)p+n<=(uintptr_t)m.BaseAddress+m.RegionSize;}
 static float real(uint32_t p){float f;memcpy(&f,(void*)(uintptr_t)p,4);return f;}
 static int active(void){if(enabled<0)enabled=getenv("GNOME_GPU3D")&&atoi(getenv("GNOME_GPU3D"))!=0;return enabled;}
+int gnome_gpu_live_on(void){return active()&&opened;}
+int gnome_gpu_stretch(void){static int on=-1;if(on<0){const char *e=getenv("GNOME_ASPECT");on=e&&!_stricmp(e,"stretch");}return on;}
+/* Hor+ (widescreen.c): this scene's widening; RenderWare projected it squeezed by this much. */
+static float wide=1,wide_y=1;float gnome_widescreen_k(void);float gnome_widescreen_ky(void);
+static void retain(const gpu3d_vertex *v,unsigned n,const gpu3d_state *state);
+/* Hor+ sky: the camera's backdrop (camera+0x94, an 8-bit panorama that wraps through 360 degrees; placed at
+   +0x98/+0x9C, scrolled by +0xA8/+0xAC) drawn at the game's 1:1 pixels across the whole wide target, as
+   RenderWare blits it into the 4:3 view: its top row repeats above it, the back colour fills below it. */
+static gpu3d_tex *sky_tex;
+static void sky_quad(float x0,float y0,float x1,float y1,float u0,float v0,float u1,float v1,gpu3d_tex *t,uint32_t color){
+    gpu3d_vertex q[4]={{x0,y0,0.99999f,1,color,0,u0,v0},{x1,y0,0.99999f,1,color,0,u1,v0},{x1,y1,0.99999f,1,color,0,u1,v1},{x0,y1,0.99999f,1,color,0,u0,v1}};
+    uint16_t idx[6]={0,1,2,0,2,3};
+    gpu3d_state st={.tex=t,.linear=1,.texop=t?1:0,.cull=1};
+    gpu3d_triangles(q,4,idx,6,&st);draws++;retain(q,4,&st);
+}
+static void wide_sky(void){
+    uint32_t b=MEM32(camera+0x94);if(!readable(b,24))return;
+    uint32_t bits=MEM32(b);int bw=MEM32(b+4),bh=MEM32(b+8),bd=MEM32(b+12),bp=MEM32(b+16);
+    if(bd!=8||bw<16||bh<1||bp<bw||bw>8192||bh>8192||!readable(bits,(unsigned)bp*bh))return;
+    static uint32_t key;uint32_t h=2166136261u^bits;for(int i=0;i<256;i++)h=(h^palette[i])*16777619u;
+    for(unsigned i=0;i<(unsigned)bp*bh;i+=97)h=(h^MEM8(bits+i))*16777619u;
+    if(!sky_tex||h!=key){key=h;gpu3d_image img={.bits=(const void*)(uintptr_t)bits,.w=bw,.h=bh,.pitch=bp,.bpp=8,.pal=palette};gpu3d_texture(&sky_tex,h|1,&img);}
+    /* RenderWare's blit (0x1040A87B) starts each row at source column offset mod width: column = x - rect.x + offset. */
+    const int sign=1;
+    int rx=(int32_t)MEM32(camera+0x98),ry=(int32_t)MEM32(camera+0x9C),ox=(int32_t)MEM32(camera+0xA8),oy=(int32_t)MEM32(camera+0xAC);
+    float x0=-(float)W,x1=2.0f*W,top=(float)(vy+ry),bottom=top+bh;
+    float u0=(x0-vx-rx+sign*ox)/bw,u1=(x1-vx-rx+sign*ox)/bw,vo=(float)(sign*oy)/bh;
+    sky_quad(x0,-(float)H,x1,top,u0,vo+0.5f/bh,u1,vo+0.5f/bh,sky_tex,0xFFFFFFFF);
+    sky_quad(x0,top,x1,bottom,u0,vo,u1,vo+1,sky_tex,0xFFFFFFFF);
+    int by=vy+vh-1;if(by>=H)by=H-1;uint32_t floor=palette[under8[by*W+vx+vw/2]]&0xFFFFFF;
+    sky_quad(x0,bottom,x1,2.0f*H,0,0,0,0,NULL,0xFF000000u|floor);
+}
 static gpu3d_tex *texture(uint32_t t,int level,uint32_t *tint){
     if(!readable(t,24))return NULL;uint32_t r=MEM32(t+20);if(!readable(r,20)||MEM32(r+12)!=8)return NULL;
     unsigned w=MEM32(r+4),h=MEM32(r+8),pitch=MEM32(r+16),pixels=MEM32(t+4),frames=MEM32(t+8);
@@ -151,7 +183,7 @@ static gpu3d_tex *texture(uint32_t t,int level,uint32_t *tint){
 void gnome_gpu_live_begin(uint32_t c){
     if(tracing())fprintf(stderr,"[gpu-trace] t=%lu begin camera=%08X main=%08X state=%u\n",GetTickCount(),c,MEM32(0x1013CF58),MEM16(0x1013CF40));
     in_scene=0;if(!active()||!opened||c!=MEM32(0x1013CF58)||MEM16(0x1013CF40)!=3)return;
-    camera=c;in_scene=1;began=0;draws=0;fallbacks=0;feed_reset();retained_count=0;retained_valid=0;frame++;native32_system_palette(palette);
+    camera=c;in_scene=1;began=0;wide=gnome_widescreen_k();wide_y=gnome_widescreen_ky();draws=0;fallbacks=0;feed_reset();retained_count=0;retained_valid=0;frame++;native32_system_palette(palette);
     {static int diag=-1;if(diag<0){const char *e=getenv("GNOME_TEXTURE_DUMP");diag=e&&atoi(e)>=2;}
      static uint32_t prev;uint32_t h=2166136261u;int blacks=0;
      for(int i=0;i<256;i++){h=(h^palette[i])*16777619u;blacks+=!(palette[i]&0xFFFFFF);}
@@ -171,7 +203,7 @@ static int begin(void){
     memset(under,0,sizeof under);memset(under8,0,sizeof under8);
     for(int y=0;y<ch;y++)for(int x=0;x<cw;x++){uint8_t v=MEM8(p+y*pitch+x);under8[(y+vy)*W+x+vx]=v;under[(y+vy)*W+x+vx]=palette[v];}
     gpu3d_image img={.bits=under8,.w=W,.h=H,.pitch=W,.bpp=8,.pal=palette};
-    gpu3d_view(W,H,1);gpu3d_begin(&img,-1);began=1;return 1;
+    gpu3d_view(W,H,wide);gpu3d_begin(&img,-1);began=1;if(wide>1)wide_sky();return 1;
 }
 static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
     unsigned n=MEM8(p+0x3A);if(n<3||n>64||!readable(p,0x3C+n*4))return 0;
@@ -186,7 +218,7 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
         uint32_t a=MEM32(p+0x3C+i*4);if(!readable(a,84))return 0;float z=real(a+20),rhw=isfinite(z)&&z>0.00001f?1/z:1;
         float depth=1-0.1f*rhw;if(depth<0)depth=0;if(depth>1)depth=1;
         unsigned frames=tex?MEM32(t+8):1,height=tex?MEM32(r+8):1;if(frames>0&&frames<=256&&height%frames==0)height/=frames;
-        v[i]=(gpu3d_vertex){(int32_t)MEM32(a+24)/65536.0f+vx,(int32_t)MEM32(a+28)/65536.0f+vy,depth,rhw,color,0,
+        v[i]=(gpu3d_vertex){vx+vw*0.5f+((int32_t)MEM32(a+24)/65536.0f-vw*0.5f)*wide,vy+vh*0.5f+((int32_t)MEM32(a+28)/65536.0f-vh*0.5f)*wide_y,depth,rhw,color,0,
             tex?(int32_t)MEM32(a+76)/(512.0f*MEM32(r+4)):0,tex?(int32_t)MEM32(a+80)/(512.0f*height):0};
     }
     for(unsigned i=1;i+1<n;i++){idx[ni++]=0;idx[ni++]=i;idx[ni++]=i+1;}
@@ -211,8 +243,7 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
     }
     gpu3d_triangles(v,n,idx,ni,&state);draws++;
     {unsigned fr=tex?MEM32(t+8):0;feed_poly(v,n,tex&&fr>=2&&fr<=256,mode==9);}
-    if(retained_count<8192){retained_draw *d=&retained[retained_count++];d->count=n;memcpy(d->vertices,v,n*sizeof *v);d->state=state;
-        if(state.uv2){memcpy(d->uv2,uv2,n*2*sizeof *uv2);d->state.uv2=d->uv2;}}
+    retain(v,n,&state);
     return 1;
 }
 static uint32_t scene_crc;static unsigned scene_fallbacks;static void scene_crc_compute(void);
@@ -312,7 +343,7 @@ static int index_over(void){
 }
 int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,int vsync){
     if(!active()||!hw){
-        if(hw&&(getenv("GNOME_PRESENT_LOG")||getenv("PRESENT_SHOT")||gnome_playtest_active())){const uint32_t *px=f->w==W&&f->h==H?present_xrgb(f):NULL;
+        if(hw&&(getenv("GNOME_PRESENT_LOG")||getenv("PRESENT_SHOT")||gnome_playtest_active())){const uint32_t *px=present_xrgb(f);
             /* PRESENT_SHOT on the Original renderer too: same timing as the hardware series,
                written from the 640x480 frame the game composed (it holds the whole picture here). */
             static int sw_shot;static DWORD sw_started;const char *shot_path=getenv("PRESENT_SHOT");if(!sw_started)sw_started=GetTickCount();
@@ -320,15 +351,20 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
                 DWORD due=(DWORD)(getenv("PRESENT_SHOT_AT")?atoi(getenv("PRESENT_SHOT_AT")):30)*1000+(DWORD)sw_shot*(DWORD)(every>0?every:500);
                 if(sw_shot<(count>1?count:1)&&GetTickCount()-sw_started>=due){char path[MAX_PATH];
                     if(count>1)snprintf(path,sizeof path,"%s-%02d.bmp",shot_path,sw_shot);else snprintf(path,sizeof path,"%s",shot_path);
-                    present_write_bmp(path,px,W,H,W*4);sw_shot++;}}
-            if(getenv("GNOME_PRESENT_LOG")||gnome_playtest_active()){present_log(px,MEM16(0x1013CF40),"sw");gnome_playtest_present(px,0,MEM16(0x1013CF40));}}
+                    present_write_bmp(path,px,f->w,f->h,f->w*4);sw_shot++;}}
+            if(f->w==W&&f->h==H&&(getenv("GNOME_PRESENT_LOG")||gnome_playtest_active())){present_log(px,MEM16(0x1013CF40),"sw");gnome_playtest_present(px,0,MEM16(0x1013CF40));}}
         return 0;}
     if(!opened){if(!gpu3d_open(hw,0,0)){enabled=0;return 0;}opened=1;fprintf(stderr,"[gpu-live] experimental hardware3D on %s\n",gpu3d_adapter());}
     g_gpu3d.scale=scale;g_gpu3d.vsync=vsync;g_gpu3d.filter=getenv("GNOME_GPU_FILTER")?atoi(getenv("GNOME_GPU_FILTER")):GPU3D_FILTER_ANISOTROPIC;
     if(g_gpu3d.filter<0||g_gpu3d.filter>4)g_gpu3d.filter=GPU3D_FILTER_ANISOTROPIC;
     int samples=getenv("GNOME_GPU_MSAA")?atoi(getenv("GNOME_GPU_MSAA")):4;
     g_gpu3d.msaa=samples==1||samples==2||samples==4||samples==8?samples:4;gpu3d_resize();
-    const uint32_t *rgb=present_xrgb(f);if(!rgb||f->w!=W||f->h!=H)return 0;
+    const uint32_t *rgb=present_xrgb(f);if(!rgb)return 0;
+    if(f->w!=W||f->h!=H){   /* a picture at its own resolution (a movie mod): 2D only, scaled once by the GPU */
+        gpu3d_image big={.bits=(void*)rgb,.w=f->w,.h=f->h,.pitch=f->w*4,.bpp=32,.rmask=0xFF0000,.gmask=0xFF00,.bmask=255};
+        const char *shot_path=getenv("PRESENT_SHOT");static int big_shot;if(!started)started=GetTickCount();
+        if(shot_path&&!big_shot&&GetTickCount()-started>=(DWORD)(getenv("PRESENT_SHOT_AT")?atoi(getenv("PRESENT_SHOT_AT")):30)*1000&&!gpu3d_shot_pending()){gpu3d_shot(shot_path);big_shot=1;}
+        pending=0;gpu3d_present(&big,-1);return 1;}
     unsigned state=MEM16(0x1013CF40);
     if(tracing())fprintf(stderr,"[gpu-trace] t=%lu present pending=%d retained=%d state=%u\n",GetTickCount(),pending,retained_valid,state);
     /* A present with no new scene must not show the bare 2D frame: with software
@@ -340,7 +376,7 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
     const char *kind=pending?"scene":"2d";
     if(!pending&&retained_valid&&state!=0){kind="replay";
         gpu3d_image background={.bits=under8,.w=W,.h=H,.pitch=W,.bpp=8,.pal=palette};
-        gpu3d_view(W,H,1);gpu3d_begin(&background,-1);
+        gpu3d_view(W,H,wide);gpu3d_begin(&background,-1);
         for(unsigned j=0;j<retained_count;j++){retained_draw *d=&retained[j];uint16_t indices[186];int count=0;
             for(unsigned k=1;k+1<d->count;k++){indices[count++]=0;indices[count++]=k;indices[count++]=k+1;}
             gpu3d_triangles(d->vertices,d->count,indices,count,&d->state);
@@ -367,4 +403,9 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
      if(k>=0){gpu3d_image small={.bits=over8,.w=W,.h=H,.pitch=W,.bpp=8,.pal=over_pal};gpu3d_present(&small,pending&&k<256?k:-1);}
      else gpu3d_present(&img,pending?KEY:-1);}
     pending=0;(void)cw;(void)ch;return 1;
+}
+
+static void retain(const gpu3d_vertex *v,unsigned n,const gpu3d_state *state){
+    if(retained_count>=8192||n>64)return;retained_draw *d=&retained[retained_count++];d->count=n;memcpy(d->vertices,v,n*sizeof *v);d->state=*state;
+    if(state->uv2){memcpy(d->uv2,state->uv2,n*2*sizeof *state->uv2);d->state.uv2=d->uv2;}
 }

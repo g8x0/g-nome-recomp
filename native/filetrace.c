@@ -8,10 +8,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "native32.h"
-static DWORD t0;
+static DWORD t0;static int tracing;
+void gnome_movie_opened(const char *path, HANDLE file);void gnome_movie_closed(HANDLE file);
+static BOOL WINAPI game_closehandle(HANDLE h) { gnome_movie_closed(h); return CloseHandle(h); }
 static HANDLE WINAPI trace_createfile(LPCSTR p, DWORD acc, DWORD sh, LPSECURITY_ATTRIBUTES sa, DWORD disp, DWORD fl, HANDLE tmpl) {
     HANDLE h = CreateFileA(p, acc, sh, sa, disp, fl, tmpl); DWORD e = GetLastError();
-    fprintf(stderr, "[file] t=%lu CreateFile \"%s\" access=%lX share=%lX disp=%lu -> %s err=%lu\n", GetTickCount() - t0, p ? p : "(null)", acc, sh, disp,
+    gnome_movie_opened(p, h);
+    if (tracing) fprintf(stderr, "[file] t=%lu CreateFile \"%s\" access=%lX share=%lX disp=%lu -> %s err=%lu\n", GetTickCount() - t0, p ? p : "(null)", acc, sh, disp,
             h == INVALID_HANDLE_VALUE ? "FAILED" : "ok", h == INVALID_HANDLE_VALUE ? e : 0);
     SetLastError(e); return h;
 }
@@ -38,9 +41,11 @@ static HFILE WINAPI trace_lopen(LPCSTR p, int mode) {
     SetLastError(e); return h;
 }
 void gnome_filetrace_init(void) {
+    /* Always: CreateFileA/CloseHandle feed movie mods (moviemod.cpp). The rest only when tracing. */
+    native32_redirect("CreateFileA", trace_createfile); native32_redirect("CloseHandle", game_closehandle);
     const char *e = getenv("GNOME_TRACE_FILES"); if (!e || !atoi(e)) return;
-    t0 = GetTickCount();
-    native32_redirect("CreateFileA", trace_createfile); native32_redirect("GetFileAttributesA", trace_attributes);
+    t0 = GetTickCount(); tracing = 1;
+    native32_redirect("GetFileAttributesA", trace_attributes);
     native32_redirect("FindFirstFileA", trace_findfirst); native32_redirect("OpenFile", trace_openfile); native32_redirect("_lopen", trace_lopen);
     fprintf(stderr, "[file] tracing file opens\n");
 }

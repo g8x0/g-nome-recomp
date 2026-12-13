@@ -110,6 +110,7 @@ static void camtrace_line(const char *what,uint32_t camera){
 void gnome_begin_camera(void) {
     uint32_t camera=MEM32(g_esp+4);static unsigned calls;
     sync_renderer_palette();
+    {extern void gnome_widescreen_begin(uint32_t);gnome_widescreen_begin(camera);}
     if(camtrace())camtrace_line("begin-before",camera);
     sub_1040AC50();
     if(camtrace())camtrace_line("begin-after",camera);
@@ -175,7 +176,9 @@ static void show_bitmap(HWND hwnd,const void *px,int w,int h,int bpp,int pitch,c
             rgb[y*w+x]=c;
         }
     }
-    present_frame f={rgb,w,h,32,w*4,NULL,4,3};
+    /* GNOME_ASPECT=stretch: the picture takes the window's shape (present_fit, the mouse mapping and Hardware 3D all follow). */
+    int aw=4,ah=3;{int gnome_gpu_stretch(void);RECT c;if(gnome_gpu_stretch()&&GetClientRect(hwnd,&c)&&c.right>0&&c.bottom>0){aw=c.right;ah=c.bottom;}}
+    present_frame f={rgb,w,h,32,w*4,NULL,aw,ah};
     game_window=hwnd;present_show(hwnd,&f);frames++;
     if(evidence&&(frames<=3||frames==30||frames%60==0)){
         char path[MAX_PATH];_snprintf(path,sizeof path,"%s\\frame-%u.bmp",evidence,frames);present_write_bmp(path,rgb,w,h,w*4);
@@ -275,8 +278,21 @@ static int frame_black(const uint32_t *px){
 }
 int gnome_graphics_flush(void) {
     if(!game_window)return 0;
+    /* A movie mod's picture replaces the Smacker frames the game composed (moviemod.cpp). */
+    {extern int gnome_movie_active(void);extern const uint32_t *gnome_movie_picture(int*,int*,int*);
+     if(gnome_movie_active()){int mw,mh,changed;const uint32_t *px=gnome_movie_picture(&mw,&mh,&changed);
+      if(px){composite_dirty=0;if(!changed)return 0;show_bitmap(game_window,px,mw,mh,32,mw*4,NULL,1);return 1;}}}
     DWORD now=GetTickCount();int fading=fade_start&&now-fade_start<FADE_MS;
+    /* Menus: the game only draws when something changes (0 presents a second on a still menu, which overlays
+       such as Steam's report as a frozen 15 fps). In the front end and on still screens (states 0 and 4: menus, intro, pause, after a mission; 1 and 3 are mission play), show the last frame again at the display's
+       rate; the swap chain waits for vblank, so this paces itself. Game timing is untouched: it is the same
+       frame, presented from the game's own idle loop. GNOME_MENU_REFRESH=0 turns it off. */
+    static int refresh=-1;if(refresh<0)refresh=!getenv("GNOME_MENU_REFRESH")||atoi(getenv("GNOME_MENU_REFRESH"))!=0;
+    static LARGE_INTEGER freq,last;LARGE_INTEGER t;QueryPerformanceCounter(&t);if(!freq.QuadPart)QueryPerformanceFrequency(&freq);
+    int repeat=!composite_dirty&&!fading&&!fade_start&&refresh&&(MEM16(0x1013CF40)==0||MEM16(0x1013CF40)==4)&&last.QuadPart&&(t.QuadPart-last.QuadPart)*1000>=freq.QuadPart*8;
+    if(repeat){show_bitmap(game_window,composite_pixels,640,480,32,640*4,NULL,1);QueryPerformanceCounter(&last);return 1;}
     if(!composite_dirty&&!fading){if(fade_start){fade_start=0;composite_dirty=1;}else return 0;}
+    last=t;
     composite_dirty=0;GdiFlush();
     static int off=-1;if(off<0)off=getenv("GNOME_NO_FADE")&&atoi(getenv("GNOME_NO_FADE"));
     int black=frame_black(composite_pixels);
@@ -363,7 +379,7 @@ static int WINAPI game_stretchdib(HDC dc,int x,int y,int w,int h,int sx,int sy,i
     HWND hwnd=view_from_dc(dc);
     /* SmackBufferBlit zero-extends signed 16-bit destination coordinates.
      * The VM's centered DC needs the original negative logical positions. */
-    if(g_cur_func>=0x00500000&&g_cur_func<0x00520000){if(x>=32768&&x<=65535)x=(short)x;if(y>=32768&&y<=65535)y=(short)y;}
+    if(g_cur_func>=0x00500000&&g_cur_func<0x00520000){if(x>=32768&&x<=65535)x=(short)x;if(y>=32768&&y<=65535)y=(short)y;{extern void gnome_movie_drew(void);gnome_movie_drew();}}
     if(blittrace())blittrace_dib("stretchdib",dc,x,y,w,h,sx,sy,bits,info,usage);
     static int calls;if(getenv("GNOME_NATIVE_PROBE")&&calls++<12)fprintf(stderr,"[stretchdib] fn=%08X hwnd=%p dc=%p input=%ldx%ld dst=%d,%d %dx%d src=%d,%d %dx%d\n",g_cur_func,hwnd,dc,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,x,y,w,h,sx,sy,sw,sh);
     if(hwnd&&!in_present&&info){in_present=1;

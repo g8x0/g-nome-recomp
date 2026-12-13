@@ -376,6 +376,7 @@ int main(int argc, char **argv) {
     if(!diagnostic_native_rw)native32_replace(0x104080B0,gnome_render_clump);
     native32_replace(0x1040AC90,gnome_end_camera);
     native32_replace(0x1040AC50,gnome_begin_camera);
+    {void gnome_widescreen_init(void);gnome_widescreen_init();}
     native32_replace(0x1003913D,gnome_sprite_paint_rect);
     native32_replace(0x1040BD60,gnome_rw_palette);
     {extern void gnome_rw_gpu_init(void);gnome_rw_gpu_init();}

@@ -212,8 +212,11 @@ def main():
                 elif action in ('click', 'dclick'):
                     x, y = map(int, arg.split())
                     r = W.RECT(); U.GetClientRect(hwnd, C.byref(r)); cw, ch = r.right, r.bottom
-                    scale = min(cw / 640, ch / 480)
-                    px = round((cw - 640 * scale) / 2 + x * scale); py = round((ch - 480 * scale) / 2 + y * scale)
+                    if os.environ.get('GNOME_ASPECT', '').lower() == 'stretch':   # the picture fills the window
+                        px = round(x * cw / 640); py = round(y * ch / 480)
+                    else:
+                        scale = min(cw / 640, ch / 480)
+                        px = round((cw - 640 * scale) / 2 + x * scale); py = round((ch - 480 * scale) / 2 + y * scale)
                     lp = (py << 16) | px
                     post(0x200, 0, lp); post(0x201, 1, lp); time.sleep(0.05); post(0x202, 0, lp)
                     if action == 'dclick':   # as Windows sends one: down, up, WM_LBUTTONDBLCLK, up

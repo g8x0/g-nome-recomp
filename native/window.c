@@ -45,8 +45,12 @@ void gnome_window_service(void){
     {static int trace=-1;if(trace<0)trace=getenv("GNOME_TRACE_FOCUS")&&atoi(getenv("GNOME_TRACE_FOCUS"));uint32_t rt=MEM32(0x10054788);if(trace&&rt)fprintf(stderr,"[focus] t=%lu paused=%u active=%u foreground=%p\n",now,MEM8(rt+0x94D0),MEM8(rt+0x94D5),(void*)GetForegroundWindow());}
     HWND w=FindWindowA("VIEW_CLASS",NULL);if(!w||GetWindowThreadProcessId(w,NULL)!=GetCurrentThreadId())return;
     WNDPROC current=(WNDPROC)GetWindowLongPtrA(w,GWLP_WNDPROC);
-    if(w==subclassed&&current==focus_proc)return;
-    below=(WNDPROC)SetWindowLongPtrA(w,GWLP_WNDPROC,(LONG_PTR)focus_proc);subclassed=w;
-    if(!keep_playing)gnome_audio_focus(GetForegroundWindow()==w||!GetForegroundWindow());
+    if(w!=subclassed||current!=focus_proc){
+        below=(WNDPROC)SetWindowLongPtrA(w,GWLP_WNDPROC,(LONG_PTR)focus_proc);subclassed=w;
+        if(!keep_playing)gnome_audio_focus(GetForegroundWindow()==w||!GetForegroundWindow());}
+    /* Keep playing also means a window that never got focus runs: Windows may open it without activating it
+       (started from another program), and the game waits paused until its first activation. Give it that. */
+    {uint32_t rt=MEM32(0x10054788);
+     if(keep_playing&&rt&&below&&!MEM8(rt+0x94D5)){CallWindowProcA(below,w,WM_ACTIVATEAPP,TRUE,0);CallWindowProcA(below,w,WM_ACTIVATE,WA_ACTIVE,0);}}
 }
 void gnome_window_init(void){native32_redirect("MoveWindow",move_window);native32_redirect("SetWindowPos",position_window);native32_redirect("SetWindowLongA",set_long);native32_redirect("GetWindowLongA",get_long);}

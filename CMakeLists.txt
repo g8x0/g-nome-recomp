@@ -8,7 +8,7 @@ endif()
 set(PC "${CMAKE_CURRENT_SOURCE_DIR}/.tools/pcrecomp")
 file(GLOB_RECURSE LIFTED CONFIGURE_DEPENDS "generated/*.c")
 list(FILTER LIFTED EXCLUDE REGEX "/bootstrap/")
-add_executable(GNomeNative native/main.c native/graphics.c native/rw_gpu.c native/rw_gpu_live.c native/profile.c native/window.c native/probe_input.c native/gamepad.c native/playtest.c native/profiler.c native/env.c native/texmod.c native/filetrace.c native/upnp.c native/crash.c native/audio.cpp ${LIFTED}
+add_executable(GNomeNative native/main.c native/graphics.c native/rw_gpu.c native/rw_gpu_live.c native/profile.c native/window.c native/probe_input.c native/gamepad.c native/playtest.c native/profiler.c native/env.c native/texmod.c native/filetrace.c native/upnp.c native/crash.c native/audio.cpp native/moviemod.cpp native/widescreen.c ${LIFTED}
   native/runtime.c
   ${PC}/runtime/native32/modules32.c
   ${PC}/runtime/native32/dplay32.c
@@ -43,9 +43,9 @@ pcrecomp_present(GNomeNative)
 get_target_property(GNOME_SOURCES GNomeNative SOURCES)
 list(FILTER GNOME_SOURCES EXCLUDE REGEX "/present(_win|_d3d)?.c$")
 set_property(TARGET GNomeNative PROPERTY SOURCES "${GNOME_SOURCES}")
-target_sources(GNomeNative PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/build/present_win.c" "${CMAKE_CURRENT_SOURCE_DIR}/build/present.c" "${CMAKE_CURRENT_SOURCE_DIR}/build/present_d3d.c" ${PC}/runtime/gpu3d/gpu3d.c)
+target_sources(GNomeNative PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/build/present_win.c" "${CMAKE_CURRENT_SOURCE_DIR}/build/present.c" "${CMAKE_CURRENT_SOURCE_DIR}/build/present_d3d.c" "${CMAKE_CURRENT_SOURCE_DIR}/build/gpu3d.c")
 target_include_directories(GNomeNative PRIVATE "${PC}/runtime/present")
-set_source_files_properties(native/rw_gpu_live.c ${PC}/runtime/gpu3d/gpu3d.c PROPERTIES COMPILE_OPTIONS /O2)
+set_source_files_properties(native/rw_gpu_live.c ${PC}/runtime/gpu3d/gpu3d.c "${CMAKE_CURRENT_SOURCE_DIR}/build/gpu3d.c" PROPERTIES COMPILE_OPTIONS /O2)
 
 # Offline frame qualification tool; never part of the player package.
 add_executable(GNomeGpuReplay EXCLUDE_FROM_ALL native/gpu_replay.c ${PC}/runtime/gpu3d/gpu3d.c)
