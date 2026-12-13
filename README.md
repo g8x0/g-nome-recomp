@@ -32,14 +32,14 @@
 **Plays better**
 - Xbox-style controller support, with optional inverted aim.
 - Native audio through XAudio2, with music volume separate from effects and dialogue.
-- Saves and settings live in `%LOCALAPPDATA%\GNomeStatic`, away from the game files.
+- Saves and settings live in `%LOCALAPPDATA%\GNomeStatic`, away from the game files. The launcher's **Save folder** setting can put your saves, their names and your campaign progress anywhere instead, such as a OneDrive or Dropbox folder to share them between PCs.
 
 **Multiplayer is back**
 - The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Up to three players have been tested so far.
 - The dead "MPath MPlayer" service (Mplayer.com, closed in 2001) is hidden.
 - Free ways to play over the internet:
   - a VPN app such as Tailscale or ZeroTier;
-  - the host's address typed into the launcher;
+  - the host's address or host name (a No-IP name works) typed into the launcher;
   - optional automatic port opening on the host's router (UPnP).
 - The research and test results are in [MULTIPLAYER.md](MULTIPLAYER.md).
 
@@ -79,7 +79,7 @@ Every screenshot is a real capture of the running game or launcher, with no edit
 |---|---|
 | Campaign: all 22 missions, chapters 1-4 | **Start and play** on both renderers, no faults ([COVERAGE.md](COVERAGE.md)) |
 | Training: T1-T3 | **Start and play** on both renderers |
-| Missions played to a win | 1-1, 3-1 and 4-5 so far: the game unlocks the next mission and shows its briefing. More are being played |
+| Missions played to a win | 1-1, 3-1 and 4-5: the game unlocks the next mission and shows its briefing. Chapter 2's missions need a human pilot to finish (escorts, timed objectives) |
 | Save and load | **Works** on both renderers |
 | Intro movies, briefings, menus | **Work** |
 | Hardware 3D renderer | **Preview**: all missions pass, but it has not had as much play as the original renderer |
