@@ -28,9 +28,9 @@ internal static class Program
                 /* The welcome notice and disc setup open windows, which must not happen in the launcher's process before it starts
                    (WinForms refuses SetCompatibleTextRenderingDefault after any window): run them as a quick step of their own. */
                 if (args.Contains("--first-run")) { Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); ReleaseInfo.ShowOnce(); FirstRun.SetUpIfNeeded(); return 0; }
+                Updater.CleanUp();   /* first: the welcome notice and disc setup below wait for the player */
                 if (args.Length == 0 && (ReleaseInfo.NoticeDue() || FirstRun.Needed()) && Environment.ProcessPath is string self)
                     System.Diagnostics.Process.Start(self, "--first-run")?.WaitForExit();
-                Updater.CleanUp();
                 if (args.Length == 0) Updater.OfferAtStart();
                 /* The launcher's windows don't set an icon: give each one G-Nome's as it appears. */
                 Application.Idle += (_, _) => { if (AppIcon.Get() is Icon icon) foreach (Form form in Application.OpenForms) if (form.Icon != icon) form.Icon = icon; };
