@@ -345,6 +345,7 @@ int main(int argc, char **argv) {
     gnome_probe_input_init();
     if(!gnome_profile_init()){fprintf(stderr,"Cannot initialize the G-Nome user profile.\n");return 5;}
     {void gnome_filetrace_init(void);gnome_filetrace_init();}
+    {void gnome_crash_init(void);gnome_crash_init();}
     gnome_audio_init(game);
     AddVectoredExceptionHandler(0,fault_report);
     if(diagnostic_system_ddraw)gnome_diagnostic_graphics(evidence);else gnome_graphics_init(evidence);

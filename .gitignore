@@ -13,3 +13,4 @@ __pycache__/
 # Stray probe output folders and local test artefacts
 /--help/
 *.bmp
+/release/

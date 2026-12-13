@@ -9,7 +9,7 @@
   <img src="docs/screenshots/snowfield-wingman.jpg" width="37%" alt="Chapter 2 snowfield from a vehicle cockpit, with the wingman's portrait">
 </p>
 
-**No game files are included.** This repository only contains the project's own code, tools and notes. You need your own copy of the original G-Nome CD. G-Nome is © 7th Level; this project is not affiliated with or endorsed by its rights holders.
+**No game files are included**, in this repository or in the download. You need your own copy of the original G-Nome CD; the download copies the game from it the first time you run it ([Getting started](#getting-started)). G-Nome is © 7th Level; this project is not affiliated with or endorsed by its rights holders.
 
 ## Features
 
@@ -88,24 +88,40 @@ Every screenshot is a real capture of the running game or launcher, with no edit
 | Multiplayer between two PCs, over a VPN or through UPnP | **Needs testing with real players** |
 | Deathmatch damage, kills, score screen | **Needs testing with real players** |
 | Clean-machine testing | **Not done yet** |
-| Public download | **None**: see below |
+| Public download | **Beta**: [GNome.exe](https://github.com/rages4calm/g-nome-recomp/releases/latest), sets itself up from your own CD |
 
-Help wanted: if you own the game and can test multiplayer between two PCs, open an issue with what happened.
+Help wanted: if you own the game, grab the [beta](https://github.com/rages4calm/g-nome-recomp/releases/latest) and [tell us](https://github.com/rages4calm/g-nome-recomp/issues/new/choose) what breaks, especially multiplayer between two PCs.
 
-## Getting it running
+## Getting started
 
-There's no download: a playable build contains the game itself, so builds are never published. To build your own, you need:
-- an image of your own G-Nome CD (`G_NOME.BIN` + `.CUE`);
-- Windows;
-- Python, Git, CMake with Ninja, the MSVC x86 Build Tools and the .NET 10 SDK.
+**You need your own G-Nome CD** (the original 1997 US English disc, or a BIN/CUE dump of it). The download has none of the game's files in it. It copies them from your disc once, the first time you run it.
 
-1. Put your disc image in `G-Nome Disc Dump/`.
-2. Run `Setup.cmd`. It extracts the game data, generates the C, compiles the native game and builds the launcher.
-3. Run `Play.cmd`, or build a single self-contained `GNome.exe` with `python tools/build_bundle.py` and open that.
+1. Download `GNome.exe` from the [latest release](https://github.com/rages4calm/g-nome-recomp/releases/latest).
+2. Open it. If Windows shows **"Windows protected your PC"**, click **More info**, then **Run anyway** ([why](#windows-protected-your-pc)).
+3. When it asks where your CD is, pick the disc drive (or your `.cue` file). That takes about a minute.
+4. Press **Play**.
 
-Then:
-- `tools/build-native.cmd` rebuilds the native code after a change.
-- Extracted data, generated C and build output stay in ignored local folders.
+Something broke? In the launcher open **Tools > Make a bug report**, then [open an issue](https://github.com/rages4calm/g-nome-recomp/issues/new/choose) and drag the zip in.
+
+### Good to know
+
+<a id="windows-protected-your-pc"></a>
+- **"Windows protected your PC" (SmartScreen).** It shows for new programs that aren't code-signed, not because anything is wrong. Click *More info*, then *Run anyway*. Only do that for a copy downloaded from this repo's Releases page.
+- **Antivirus.** A few antivirus programs flag new, unsigned games. If yours quarantines `GNome.exe` or `GNomeNative.exe`, restore it, allow it, and tell us in an issue.
+- **Music.** The soundtrack is CD audio. It's copied from a real CD in a drive or a `.cue` dump. A lone `.iso` or mounted image has no music; the game plays fine without it, just silently. Run *Game setup* again later to add it.
+- **Multiplayer.** When you host, Windows Firewall may ask about `GNomeNative.exe`: click **Allow** (Private networks is enough on a LAN). See [MULTIPLAYER.md](MULTIPLAYER.md).
+- **Where things are.** Settings, saves, logs and the copied game files live in `%LOCALAPPDATA%\GNomeStatic`. Saves can go anywhere you like: *Saves > Save folder*.
+- **It's a beta.** Expect bugs, and please report them.
+
+### Building it yourself
+
+For developers. You need Windows, an image of your own CD in `G-Nome Disc Dump/` (`G_NOME.BIN` + `.CUE`), and Python, Git, CMake with Ninja, the MSVC x86 Build Tools and the .NET 10 SDK.
+
+1. Run `Setup.cmd`. It extracts the game data, generates the C, compiles the native game and builds the launcher.
+2. Run `Play.cmd`.
+3. `python tools/build_bundle.py --release --output release/GNome.exe` builds the public download (no game files). Without `--release` it builds a private, ready-to-play copy with the game files inside, which must never be published.
+
+`tools/build-native.cmd` rebuilds the native code after a change. Extracted data, generated C and build output stay in ignored local folders.
 
 ### Controls
 

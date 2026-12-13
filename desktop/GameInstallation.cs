@@ -2,10 +2,12 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-internal sealed record GameInstallation(string Runtime, string Data, string Maps, string WorkingDirectory, string? BundleId)
+internal sealed record GameInstallation(string Runtime, string Data, string Maps, string WorkingDirectory, string? BundleId, bool NeedsDisc = false)
 {
+    /// <summary>The public download (NeedsDisc): Setup/expected.json, the disc's SHA-256 list, and Setup/host-shims.dll, both from the bundle.</summary>
+    internal string SetupFolder => Path.Combine(WorkingDirectory, "Setup");
     private sealed record PayloadFile(string Path, long Size, string Sha256);
-    private sealed record PayloadManifest(int Format, string Id, string Native, string Data, string Maps, PayloadFile[] Files);
+    private sealed record PayloadManifest(int Format, string Id, string Native, string Data, string Maps, PayloadFile[] Files, bool External = false);
     private static readonly Lazy<GameInstallation> Installation = new(Resolve);
     internal static GameInstallation Current => Installation.Value;
     /// <summary>Manual and box scans: Library/ in the bundle, .local/assets/library in a checkout (tools/prepare_manual.py).</summary>
@@ -27,6 +29,9 @@ internal sealed record GameInstallation(string Runtime, string Data, string Maps
             using var gate = Lock(Path.Combine(cache, manifest.Id + ".lock"));
             var destination = Inside(cache, manifest.Id);
             if (!Valid(destination, manifest, false)) Extract(cache, destination, manifest);
+            if (manifest.External)   /* the public download: game files come from the player's disc (DiscSetup) */
+                return new(Inside(destination, manifest.Native), Path.Combine(DiscSetup.GameRoot, "Data"),
+                    Path.Combine(DiscSetup.GameRoot, "Maps"), destination, manifest.Id, true);
             return new(Inside(destination, manifest.Native), Inside(destination, manifest.Data),
                 Inside(destination, manifest.Maps), destination, manifest.Id);
         }

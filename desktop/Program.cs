@@ -10,7 +10,23 @@ internal static class Program
         try {
             var verify=Array.IndexOf(args,"--verify-install");
             if(verify>=0){var report=JsonSerializer.Serialize(GameInstallation.Verify(),new JsonSerializerOptions{WriteIndented=true});if(verify+1<args.Length)File.WriteAllText(args[verify+1],report);Console.WriteLine(report);return 0;}
-            if (!args.Contains("--no-launcher")) return CompanionApplication.Run(new GameAdapter(), args);
+            var reportTo=Array.IndexOf(args,"--bug-report-to");   /* tests: the report zip without dialogs */
+            if(reportTo>=0&&reportTo+1<args.Length){var reporter=new GameAdapter();BugReport.BuildForTest(args[reportTo+1],reporter.ReadSettings(reporter.Profiles.Single()).Values);return 0;}
+            var setupFrom=Array.IndexOf(args,"--setup-from");   /* tests: Game setup without the dialog */
+            if(setupFrom>=0&&setupFrom+1<args.Length){
+                var installation=GameInstallation.Current;
+                var expected=DiscSetup.Load(Path.Combine(installation.SetupFolder,"expected.json"));
+                using var source=CueSource.Open(args[setupFrom+1]);
+                var stamp=DiscSetup.Install(source,expected,Path.Combine(installation.SetupFolder,"host-shims.dll"),new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)),default);
+                Console.WriteLine(JsonSerializer.Serialize(stamp));return 0;}
+            if(setupFrom>=0)return 2;
+            if (!args.Contains("--no-launcher")) {
+                /* The welcome notice and disc setup open windows, which must not happen in the launcher's process before it starts
+                   (WinForms refuses SetCompatibleTextRenderingDefault after any window): run them as a quick step of their own. */
+                if (args.Contains("--first-run")) { Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); ReleaseInfo.ShowOnce(); FirstRun.SetUpIfNeeded(); return 0; }
+                if (args.Length == 0 && (ReleaseInfo.NoticeDue() || FirstRun.Needed()) && Environment.ProcessPath is string self)
+                    System.Diagnostics.Process.Start(self, "--first-run")?.WaitForExit();
+                return CompanionApplication.Run(new GameAdapter(), args); }
             var adapter=new GameAdapter();var profile=adapter.Profiles.Single();
             var plan=adapter.BuildLaunchPlan(profile,adapter.ReadSettings(profile).Values,false);
             using var game=ProcessGameRuntime.Start(plan with {Arguments=plan.Arguments.Concat(args.Where(a=>a!="--no-launcher")).ToArray()});
@@ -19,7 +35,7 @@ internal static class Program
         catch (Exception ex) {
             Directory.CreateDirectory(GameAdapter.UserRoot);
             File.AppendAllText(Path.Combine(GameAdapter.UserRoot, "desktop-error.log"), ex + Environment.NewLine);
-            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")) MessageBox.Show(ex.Message, "G-Nome could not start");
+            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")) MessageBox.Show(ex.Message, "G-Nome could not start");
             return 1;
         }
     }

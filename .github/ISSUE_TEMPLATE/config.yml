@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Setup help: SmartScreen, antivirus, disc"
+    url: https://github.com/rages4calm/g-nome-recomp#getting-started
+    about: Answers to "Windows protected your PC", antivirus warnings and setting up from your CD.

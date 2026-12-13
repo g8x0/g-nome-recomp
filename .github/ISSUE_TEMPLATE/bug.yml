@@ -1,0 +1,34 @@
+name: Bug or crash
+description: Something broke, froze, crashed, looked wrong or sounded wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! The easiest way to help: in the G-Nome launcher open **Tools > Make a bug report**.
+        It puts one zip on your Desktop. Drag that zip into the box below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What were you doing, and what went wrong?
+      placeholder: "Mission 3, I fired the missile and the game closed."
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Bug report zip
+      description: Drag the zip from your Desktop here. If it's over 25 MB, say so and we'll sort it out.
+    validations:
+      required: false
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Which 3D renderer?
+      options: ["Original", "Hardware 3D (Preview)", "Not sure"]
+  - type: dropdown
+    id: again
+    attributes:
+      label: Does it happen again if you try the same thing?
+      options: ["Every time", "Sometimes", "Only once so far"]

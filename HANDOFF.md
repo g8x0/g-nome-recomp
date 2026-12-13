@@ -8,6 +8,15 @@ Genuine native static x86 recompilation of supplied G-Nome using pcrecomp. Prese
 
 No browser/WebGL/WebView2, originalEXE+wrapper substitute, or player DirectPlay/SDK/compiler requirement. One self-contained Companion download with all data/music/runtime included, no imports/ROM/file prompts. Keep software fallback while qualifyingGPU. No unsolicited subagents, sibling-project changes, original-disc mutation or external publishing. User wants continued autonomous work and continuous handoff/TODO/reference documentation.
 
+## Claude session 7 (2026-12-12): public beta download, bug reports, crash dumps
+- **Public download = `python tools/build_bundle.py --release --output release/GNome.exe`** (57 MB). It holds the runtime, the launcher and `Setup/expected.json` (SHA-256 of every disc file, music track PCM and rebased module), but NO game data and no art. The manifest says `external: true`, so `GameInstallation` reads Data/Maps from `%LOCALAPPDATA%\GNomeStatic\Game`. Without `--release` the bundle still has the game inside: never publish that one. The old root `GNome.exe` is that private kind.
+- **First run** (`FirstRun.cs`, `ReleaseInfo.cs`): a short welcome notice, then "Where is your G-Nome CD?" (`DiscPicker.cs`), a progress bar, done. It runs as a separate `--first-run` process before the launcher, because WinForms refuses the launcher's `SetCompatibleTextRenderingDefault` once any window exists. The Game setup page does the same thing later.
+- **`DiscSetup.cs`** ports inspect_disc.py, extract_music.py and pcrecomp's rebase.py to C#. Sources: a CUE (one BIN or one per track), a lone BIN/IMG/ISO (2352 or 2048 sectors; no music), a folder or drive with `G-NOME\`, a real CD (raw CDDA read through IOCTL; **untested, no drive here**). Modules must hash exactly (the lifted code is tied to them); other data and music mismatches are counted and shown.
+- Tested: CUE, folder and lone-BIN setups give identical files (rebased modules byte-identical to `.local/rebased`); the release boots from the setup to D3D11 on the hidden desktop; the first-run notice → picker → launcher sequence works on the hidden desktop (`firstrun_drive.py`-style window-message driver); launcher smoke test passes with 10 pages, set up or fresh. Windows Sandbox isn't available on Windows 11 Home, so there's no clean-machine test.
+- **Crash dumps** (`native/crash.c`): `Logs\crash-*.txt` + `.dmp` (~260 KB), plus a message pointing to the bug report. `GNOME_TEST_CRASH=1` triggers a test crash.
+- **Bug report** (`BugReport.cs`, Tools page): a zip on the Desktop with a system summary, disc setup info, logs, crash files, an optional hang snapshot, diagnostics, settings and saves; user name and PC name are scrubbed. Test switches: `--bug-report-to <zip>`, `--setup-from <path>`.
+- GitHub issue forms in `.github/ISSUE_TEMPLATE/`. README "Getting started" covers SmartScreen, antivirus, music, the firewall and where files live.
+
 ## Claude session 6 (2026-12-12): intro movie, every mode and mission, game manual (COMPLETE)
 
 **Coverage: every mission and training mission passes on both renderers.** See `COVERAGE.md` for the table and the front-end screens.

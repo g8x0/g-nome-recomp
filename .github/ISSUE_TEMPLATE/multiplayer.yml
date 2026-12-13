@@ -1,0 +1,32 @@
+name: Multiplayer test
+description: Tell us how a multiplayer game went, good or bad.
+labels: [multiplayer]
+body:
+  - type: markdown
+    attributes:
+      value: Both players' bug reports help most (launcher **Tools > Make a bug report**, made right after playing).
+  - type: dropdown
+    id: role
+    attributes:
+      label: You were
+      options: ["Hosting", "Joining"]
+  - type: input
+    id: players
+    attributes:
+      label: How many players?
+  - type: dropdown
+    id: network
+    attributes:
+      label: How were you connected?
+      options: ["Same house / LAN", "Internet (port forwarded or UPnP)", "Tailscale / ZeroTier / VPN", "Other"]
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      placeholder: "Joined fine, played 20 minutes, then the other player froze."
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Bug report zip(s)

@@ -1,15 +1,15 @@
 using System.Text.Json;
 using Companion.Launcher.Core;
 
-internal sealed class GameAdapter : JsonGameAdapterBase
+internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagnostics
 {
     internal static string UserRoot => Environment.GetEnvironmentVariable("GNOME_USER_DATA") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GNomeStatic");
     private static readonly GameDefinition Game = new("g-nome-static", "G-Nome", 
-        "Static recompilation with native Direct3D 11 presentation and original game logic.",
+        "Beta. The original 1997 game, natively recompiled for modern Windows. Something broken? Tools > Make a bug report.",
         new OptionDefinition[] {
             new("graphics.renderer", "Graphics", "3D renderer", OptionKind.Choice, OptionValue.From("original"),
-                "Hardware 3D draws the world on your GPU at full resolution with filtered textures. Preview: mission 1 driving and combat tested; later missions are still being checked.",
+                "Hardware 3D draws the world on your GPU at full resolution with filtered textures and smooth edges. Preview: every mission starts and plays, but it has had less testing than Original. If something looks wrong, try Original and report it.",
                 Choices: new[]{new ChoiceItem("original", "Original"),new ChoiceItem("hardware", "Hardware 3D (Preview)")}),
             new("graphics.texture-filter", "Graphics", "Texture filtering", OptionKind.Choice, OptionValue.From("4"),
                 "Used by Hardware 3D. Anisotropic filtering keeps ground textures clearer at an angle.",
@@ -46,8 +46,33 @@ internal sealed class GameAdapter : JsonGameAdapterBase
                 "TCP and UDP. Every player must use the same number. Change it only if another program already uses 47700.", Minimum: 1024, Maximum: 65535),
             new("multiplayer.upnp", "Multiplayer", "Open the port on my router when hosting", OptionKind.Boolean, OptionValue.From(false),
                 "Asks your router (UPnP) to forward the port to this PC while you host, and closes it again when the game exits. Only needed to host over the internet without a VPN. Many routers have UPnP turned off; then use Tailscale or ZeroTier instead."),
-        }, Branding: new LauncherTheme("#15191C", "#252C30", "#D9B96E", "#F2F1EB", "#B5BEC2",
+        }, HasSetup: NeedsDisc(), Branding: new LauncherTheme("#15191C", "#252C30", "#D9B96E", "#F2F1EB", "#B5BEC2",
             BackgroundImage: BackgroundPicture(), BackgroundOpacity: 0.14));
+
+    /// <summary>The public download carries no game files: the launcher then shows Game setup, which reads the player's disc.</summary>
+    private static bool NeedsDisc()
+    {
+        try { return GameInstallation.Current.NeedsDisc; }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { return false; }
+    }
+
+    public override async Task SetupAsync(ProfileDescriptor profile, IProgress<OperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        var installation = GameInstallation.Current;
+        if (!installation.NeedsDisc) throw new NotSupportedException("This build already contains the game.");
+        var owner = Form.ActiveForm;
+        var choice = DiscPicker.Ask(owner) ?? throw new OperationCanceledException("Setup was cancelled.");
+        var expected = DiscSetup.Load(Path.Combine(installation.SetupFolder, "expected.json"));
+        var stamp = await Task.Run(() =>
+        {
+            using var source = CueSource.Open(choice);
+            return DiscSetup.Install(source, expected, Path.Combine(installation.SetupFolder, "host-shims.dll"), progress, cancellationToken);
+        }, cancellationToken);
+        var music = stamp.MusicTracks == 0 ? "\n\nNo CD music was found on that source, so the game will play without its soundtrack. To add it, run setup again with the real CD in a drive or a .cue dump."
+            : stamp.MusicTracks < expected.Music.Count ? $"\n\nOnly {stamp.MusicTracks} of {expected.Music.Count} music tracks were found." : "";
+        var differences = stamp.DataMismatches > 0 ? $"\n\n{stamp.DataMismatches} data file(s) differ from the disc this build was tested with. The game should still run; mention it if you report a bug." : "";
+        MessageBox.Show(owner, "G-Nome is set up and ready to play. You can put the disc away." + music + differences, "Setup finished", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
 
     /// <summary>Library/background.jpg (game art, packed by build_bundle.py from .local/assets/library, never committed).
     /// Null when the installation cannot be resolved; the launcher then shows its plain background.</summary>
@@ -59,6 +84,23 @@ internal sealed class GameAdapter : JsonGameAdapterBase
 
     public GameAdapter() : base(Game, new[]{new ProfileDescriptor("original", "G-Nome (English CD)", "1997-en")},
         Path.Combine(UserRoot, "Companion")) { }
+
+    public IReadOnlyList<LauncherTool> Tools { get; } = new LauncherTool[]
+    {
+        new("bug-report", "Make a bug report",
+            "Packs the logs, crash reports, settings, saves and a short system summary into one zip on your Desktop, ready to attach to a GitHub issue or send to the developer. Your Windows user name is left out. Works while the game is running too, and can then include a snapshot of a frozen game.",
+            context => BugReport.MakeAsync(context.Values, context.Owner, context.Progress), RequiresCleanDraft: false),
+        new("open-logs", "Open the logs folder",
+            "Runtime logs (one per game run) and crash reports, in %LOCALAPPDATA%\\GNomeStatic\\Logs.",
+            _ => { Directory.CreateDirectory(BugReport.LogsFolder); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(BugReport.LogsFolder) { UseShellExecute = true })?.Dispose(); return Task.CompletedTask; },
+            RequiresCleanDraft: false),
+        new("report-page", "Open the G-Nome issue page",
+            "Report a bug, a crash or a multiplayer test on GitHub.",
+            _ => { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(BugReport.IssuesUrl) { UseShellExecute = true })?.Dispose(); return Task.CompletedTask; },
+            RequiresCleanDraft: false),
+    };
+
+    public string? LogDirectory(ProfileDescriptor profile) => BugReport.LogsFolder;
 
     private sealed record LibraryEntry(string Id, string Title, string Description, string[] Pages);
     private sealed record LibraryIndex(int Format, LibraryEntry[] Documents);
@@ -83,6 +125,13 @@ internal sealed class GameAdapter : JsonGameAdapterBase
     public override Readiness CheckReady(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values)
     {
         var installation=GameInstallation.Current;
+        if (installation.NeedsDisc)
+        {
+            var expected = DiscSetup.Load(Path.Combine(installation.SetupFolder, "expected.json"));
+            var stamp = DiscSetup.Installed(expected);
+            return stamp is null ? new(false, "One step first: click Game setup on the left and point it at your G-Nome CD.")
+                : new(true, stamp.MusicTracks == 0 ? "Ready to play (no CD music: run Game setup again with the CD or a .cue dump to add it)." : "Ready to play.");
+        }
         var ready = File.Exists(Path.Combine(installation.Data,"G-NOME.BIN")) && File.Exists(installation.Runtime) &&
             File.Exists(Path.Combine(installation.Maps,"host-shims.dll")) && Enumerable.Range(2,19).All(n=>File.Exists(Path.Combine(installation.Data,$"TRACK{n:00}.WAV")));
         return new(ready, ready ? "Ready to play." : "The game files are incomplete. Download the complete build again.");
@@ -90,6 +139,7 @@ internal sealed class GameAdapter : JsonGameAdapterBase
 
     public override LaunchPlan BuildLaunchPlan(ProfileDescriptor profile, IReadOnlyDictionary<string, JsonElement> values, bool resume)
     {
+        BugReport.Prune();
         string Value(string key) => (values.TryGetValue(key, out var v) ? v : Game.Options.Single(o => o.Id == key).DefaultValue).ToString();
         var installation=GameInstallation.Current;
         var args = new List<string>{"--game-dir",installation.Data,"--map-dir",installation.Maps,"--scale",Value("graphics.scale")};
