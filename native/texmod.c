@@ -93,7 +93,7 @@ static void init(void) {
             dump_on ? "on" : "off");
 }
 
-int gnome_texmod_wanted(void) { init(); return dump_on || (packs_on && pack_count); }
+int gnome_texmod_wanted(void) { init(); return dump_on || packs_on; }
 
 /* ---- PNG writer (stored deflate: no compression library needed) ---- */
 static uint32_t crc_table[256];
@@ -175,6 +175,41 @@ static uint32_t *decode(const wchar_t *path, unsigned *w, unsigned *h) {
     if (dec) IWICBitmapDecoder_Release(dec);
     return px;
 }
+
+/* Any image file -> a keyed GPU texture, the way replacement textures are made
+   (also used by model replacements, modelmod.c). */
+gpu3d_tex *gnome_texmod_load(const wchar_t *path, unsigned *ow, unsigned *oh) {
+    unsigned w = 0, h = 0; uint32_t *px = decode(path, &w, &h); gpu3d_tex *t = NULL;
+    if (ow) *ow = w; if (oh) *oh = h;
+    if (!px) return NULL;
+    for (size_t i = 0; i < (size_t)w * h; i++) { uint32_t c = px[i]; px[i] = (c >> 24) < 128 ? 0 : (c & 0xFFFFFF) ? (c & 0xFFFFFF) : 0x010101; }
+    gpu3d_image img = {.bits = px, .w = (int)w, .h = (int)h, .pitch = (int)w * 4, .bpp = 32,
+                       .rmask = 0xFF0000, .gmask = 0xFF00, .bmask = 0xFF, .keyed = 1, .key_lo = 0, .key_hi = 0};
+    gpu3d_texture(&t, 1, &img); free(px); return t;
+}
+/* An image file as 0xAARRGGBB pixels, alpha premultiplied (for blending with ONE, INVSRCALPHA). */
+uint32_t *gnome_texmod_decode_rgba(const wchar_t *path, unsigned *w, unsigned *h) {
+    uint32_t *px = decode(path, w, h); if (!px) return NULL;
+    for (size_t i = 0; i < (size_t)*w * *h; i++) { uint32_t c = px[i], a = c >> 24;
+        px[i] = a << 24 | ((c >> 16 & 255) * a / 255) << 16 | ((c >> 8 & 255) * a / 255) << 8 | (c & 255) * a / 255; }
+    return px;
+}
+int gnome_texmod_png(const wchar_t *path, const uint8_t *rgba, unsigned w, unsigned h) { return write_png(path, rgba, w, h); }
+
+/* Hot reload: the Replace folder changed (modders save over a file and look).
+   Every loaded replacement is dropped and the folder scanned again; the
+   generation tells rw_gpu_live.c to forget the textures it holds. */
+static unsigned generation = 1;
+unsigned gnome_texmod_generation(void) { return generation; }
+void gnome_texmod_reload(void) {
+    init();
+    for (unsigned i = 0; i < SLOTS; i++) { if (packs[i].gpu) gpu3d_texture_free(&packs[i].gpu); free(packs[i].path); }
+    memset(packs, 0, sizeof packs); pack_count = 0;
+    if (packs_on) scan(replace_dir, 0);
+    generation++;
+    fprintf(stderr, "[texmod] reloaded: %u replacement textures\n", pack_count);
+}
+const wchar_t *gnome_texmod_replace_dir(void) { init(); return replace_dir; }
 
 gpu3d_tex *gnome_texmod_replacement(uint64_t hash) {
     init(); if (!packs_on || !pack_count) return NULL;

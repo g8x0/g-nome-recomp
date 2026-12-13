@@ -15,6 +15,14 @@ for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
     text = 'void gnome_compose_background(void);\n' + text
     path.write_text(text)
     print('Installed native composition boundary:', path.name)
+# Every 2D bitmap the sprite engine draws goes through one of its two blitters (2D art modding, native/artmod.c).
+for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_100441E0);' not in text and 'RECOMP_CALL(sub_1003FF00);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_100441E0);', 'RECOMP_CALL(gnome_blit_a);').replace('RECOMP_CALL(sub_1003FF00);', 'RECOMP_CALL(gnome_blit_b);')
+    path.write_text('void gnome_blit_a(void);\nvoid gnome_blit_b(void);\n' + text)
+    print('Installed blit boundary:', path.name)
 for path in (root / 'generated/render_r32').glob('recomp_*.c'):
     text = path.read_text()
     if 'RECOMP_CALL(sub_10103C7C);' not in text:

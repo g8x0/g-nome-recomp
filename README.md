@@ -6,7 +6,7 @@
 
 <p align="center">
   <img src="Progress/GNome-hardware3D-combat-1080p.png" width="49%" alt="Mission 1 on the Hardware 3D renderer, a weapon shot in flight toward an enemy walker">
-  <img src="docs/screenshots/snowfield-wingman.jpg" width="37%" alt="Chapter 2 snowfield from a vehicle cockpit, with the wingman's portrait">
+  <img src="docs/screenshots/snowfield-vehicle.jpg" width="37%" alt="Chapter 2 snowfield from a vehicle cockpit, an enemy walker ahead">
 </p>
 
 **No game files are included**, in this repository or in the download. You need your own copy of the original G-Nome CD; the download copies the game from it the first time you run it ([Getting started](#getting-started)). G-Nome is © 7th Level; this project is not affiliated with or endorsed by its rights holders.
@@ -27,7 +27,15 @@
   - perspective-correct textures;
   - extra terrain detail.
 - The **Original** software renderer stays available, pixel for pixel as it was.
-- [Texture modding](TEXTURE_MODDING.md): export every texture you see as a PNG, repaint or upscale it, and drop it in to replace the original at any size.
+- **True widescreen**: more of the world at the sides, cockpit and HUD as designed in the middle. Or stretch to fill, or the original 4:3.
+- Menus and still screens run at your monitor's refresh rate.
+
+**Built to be modded** ([the modding guide](MODDING.md))
+- **Textures**: export every texture you see as a PNG, repaint or upscale it, drop it in.
+- **3D models**: export every model as OBJ + textures for Blender, and replace it with your own, at any detail. It still moves, animates and is lit by the game.
+- **2D art**: export and replace menus, the cockpit, HUD panels and gauges at any resolution with soft edges, including **wide-screen cockpits and HUDs** that fill a 16:9 screen.
+- **Movies**: drop in an upscaled intro or story video at any resolution and frame rate.
+- Changes show up while the game runs; no restart.
 
 **Plays better**
 - Xbox-style controller support, with optional inverted aim.
@@ -52,12 +60,16 @@
 
 | | |
 |---|---|
-| ![Chapter 2: ice field seen from the walker cockpit](docs/screenshots/ice-walker.jpg) | ![Chapter 3: infantry in a green valley](docs/screenshots/green-valley-infantry.jpg) |
-| *Chapter 2, The Citadel Approach* | *Chapter 3, Scorp Crossing* |
-| ![Chapter 1: sunset over the desert](docs/screenshots/sunset-dropship.jpg) | ![Chapter 4: dusk over a rock mesa](docs/screenshots/dusk-mesa.jpg) |
-| *Chapter 1, Rescue!* | *Chapter 4, War Zone* |
-| ![Chapter 3: canyon seen from the walker cockpit](docs/screenshots/canyon-walker.jpg) | ![Mission 1: an enemy walker exploding](Progress/GNome-hardware3D-kill-explosion-1080p.png) |
-| *Chapter 3, Ur-Alr* | *A kill in mission 1, Hardware 3D* |
+| ![Chapter 2: snowfield seen from the walker cockpit](docs/screenshots/ice-walker.jpg) | ![Chapter 3: infantry in a green valley, from a vehicle cockpit](docs/screenshots/green-valley-infantry.jpg) |
+| *2-3 Canyon Maze* | *3-1 Scorp Crossing* |
+| ![Chapter 1: a desert outpost from a vehicle cockpit](docs/screenshots/desert-outpost.jpg) | ![Chapter 4: dusk, seen from the walker cockpit](docs/screenshots/dusk-walker.jpg) |
+| *1-3 Convoy* | *4-3 War Zone* |
+| ![Chapter 3: an enemy walker in a green valley, from a heavy walker cockpit](docs/screenshots/valley-walker.jpg) | ![Mission 1: an enemy walker exploding](Progress/GNome-hardware3D-kill-explosion-1080p.png) |
+| *3-3 Raid on Ur-Ulit* | *A kill in mission 1, Hardware 3D* |
+
+**True widescreen:** the same moment as *4-3 War Zone* above at 16:9. The 4:3 picture is unchanged and the world continues past the cockpit on both sides.
+
+![4-3 War Zone at 1920x1080 with true widescreen](docs/screenshots/widescreen-dusk-walker.jpg)
 
 **Multiplayer:** the lobby, then three copies of the game in the same co-op match.
 
@@ -71,7 +83,7 @@
   <img src="docs/screenshots/companion-multiplayer.jpg" width="49%" alt="Companion launcher, Multiplayer page">
 </p>
 
-Every screenshot is a real capture of the running game or launcher, with no editing beyond cropping the side bars. More, with notes on how each was taken, are in [Progress](Progress/README.md).
+Every screenshot is a real capture of the running game or launcher (Hardware 3D), with no editing beyond cropping to the 4:3 picture. More, with notes on how each was taken, are in [Progress](Progress/README.md).
 
 ## Status
 
@@ -115,7 +127,7 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **Controller.** Any Xbox-style pad works. Every button and trigger can be remapped on the launcher's *Controls* page.
 - **Playing in a window or on another monitor.** *Display > Keep playing when you click away* keeps the game running, with sound, when you click elsewhere. Off, it pauses and goes quiet like the 1997 game.
 - **Wide screens.** *Display > Wide screens*: the original 4:3 picture with bars, *Stretch to fill*, or *True widescreen*, which shows more of the world at the sides (and above and below the cockpit at the sides) with the 4:3 cockpit and HUD in the middle. True widescreen needs *Graphics > 3D renderer > Hardware 3D*; targeting and the HUD work exactly as in 4:3.
-- **Movie mods.** Put a replacement video in the `Movies` folder in `GNome Data` (*Tools > Open the Movies folder*), named after the movie it replaces: `DREAM` (intro), `G-NOME` (title), `NEWS`, `WILKINS`, `CREDITS`, as `.mp4`, `.mkv`, `.webm`, `.mov`, `.avi` or `.wmv`. Any resolution and frame rate Windows can play; the game's own soundtrack and timing are kept, and skipping still works.
+- **Mods.** Textures, 3D models, 2D art and movies: see [MODDING.md](MODDING.md). The launcher's *Mods* page has every option, and *Tools* opens the mods folder and the guide.
 - **Updates.** From 0.1.3 on, the launcher checks GitHub when it opens and offers new versions. An update replaces `GNome.exe` where it is (checked against GitHub's published SHA-256 first) and leaves `GNome Data` alone. *Tools > Check for updates* checks on demand.
 - **It's a beta.** Expect bugs, and please report them.
 

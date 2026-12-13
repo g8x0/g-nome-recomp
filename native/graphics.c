@@ -19,6 +19,14 @@ static const char *evidence;
 static unsigned frames;
 static HWND game_window;
 static uint32_t frame_palette[256];
+/* Menus and still screens are composed through GDI: their colours come from the window's logical palette, not
+   the DirectDraw one. 2D art modding (artmod.c) matches pixels against whichever palette made the frame. */
+static uint32_t gdi_rgb[256];static int gdi_rgb_ok,frame_from_gdi;
+static void note_gdi_palette(const PALETTEENTRY *e,UINT n){for(UINT i=0;i<256;i++)gdi_rgb[i]=i<n?((uint32_t)e[i].peRed<<16)|((uint32_t)e[i].peGreen<<8)|e[i].peBlue:0;gdi_rgb_ok=n>0;}
+static int frame_fading;
+/* A menu fade scales the composed colours, so no pixel matches its palette colour until it ends. */
+int gnome_frame_fading(void){return frame_from_gdi&&frame_fading;}
+int gnome_frame_palette(uint32_t out[256]){if(!frame_from_gdi||!gdi_rgb_ok)return 0;memcpy(out,gdi_rgb,sizeof gdi_rgb);return 1;}
 static int in_present;
 static unsigned clump_draws;
 static unsigned camera_ends;
@@ -59,6 +67,12 @@ void gnome_compose_background(void) {
     sub_1003CD49();
 }
 void sub_1003913D(void);
+/* 2D art modding (artmod.c) sees every bitmap the sprite engine blits. */
+void sub_100441E0(void);void sub_1003FF00(void);
+extern void gnome_art_blit(uint32_t dst,uint32_t bmp,int w,int h,int dx,int dy,int sx,int sy,uint32_t flags);
+static void blit_args(void){gnome_art_blit(MEM32(g_esp+4),MEM32(g_esp+8),(int32_t)MEM32(g_esp+12),(int32_t)MEM32(g_esp+16),(int32_t)MEM32(g_esp+20),(int32_t)MEM32(g_esp+24),(int32_t)MEM32(g_esp+28),(int32_t)MEM32(g_esp+32),MEM32(g_esp+36));}
+void gnome_blit_a(void){blit_args();sub_100441E0();}
+void gnome_blit_b(void){blit_args();sub_1003FF00();}
 void gnome_sprite_paint_rect(void) {
     static DWORD last;
     uint32_t ctx=MEM32(g_esp+4);int trace=evidence&&GetTickCount()-last>1500&&MEM16(0x1013CF40)==3;
@@ -252,7 +266,7 @@ static BOOL WINAPI game_animate_palette(HPALETTE palette,UINT first,UINT count,c
     BOOL result=AnimatePalette(palette,first,count,entries);
     {static DWORD last;static unsigned run;DWORD now=GetTickCount();run=now-last<150?run+1:1;last=now;if(run>=16)fade_armed=1;}
     if(index_dc&&composite_pixels&&game_window&&!getenv("GNOME_DIAGNOSTIC_FROZEN_PALETTE")){
-        PALETTEENTRY now[256]={0};UINT n=GetPaletteEntries(palette,0,256,now);uint32_t rgb[256];
+        PALETTEENTRY now[256]={0};UINT n=GetPaletteEntries(palette,0,256,now);uint32_t rgb[256];note_gdi_palette(now,n);
         for(UINT i=0;i<256;i++)rgb[i]=i<n?((uint32_t)now[i].peRed<<16)|((uint32_t)now[i].peGreen<<8)|now[i].peBlue:0;
         GdiFlush();uint32_t *out=composite_pixels;unsigned changed=0;
         for(int i=0;i<640*480;i++)if(mask_pixels[i]){uint32_t c=rgb[index_pixels[i]];if((out[i]&0xFFFFFF)!=c){out[i]=c;changed++;}}
@@ -290,6 +304,7 @@ int gnome_graphics_flush(void) {
     static int refresh=-1;if(refresh<0)refresh=!getenv("GNOME_MENU_REFRESH")||atoi(getenv("GNOME_MENU_REFRESH"))!=0;
     static LARGE_INTEGER freq,last;LARGE_INTEGER t;QueryPerformanceCounter(&t);if(!freq.QuadPart)QueryPerformanceFrequency(&freq);
     int repeat=!composite_dirty&&!fading&&!fade_start&&refresh&&(MEM16(0x1013CF40)==0||MEM16(0x1013CF40)==4)&&last.QuadPart&&(t.QuadPart-last.QuadPart)*1000>=freq.QuadPart*8;
+    frame_from_gdi=1;
     if(repeat){show_bitmap(game_window,composite_pixels,640,480,32,640*4,NULL,1);QueryPerformanceCounter(&last);return 1;}
     if(!composite_dirty&&!fading){if(fade_start){fade_start=0;composite_dirty=1;}else return 0;}
     last=t;
@@ -298,6 +313,7 @@ int gnome_graphics_flush(void) {
     int black=frame_black(composite_pixels);
     if(!off&&!black&&fade_armed&&MEM16(0x1013CF40)!=3){fade_armed=0;fade_start=now?now:1;fading=1;if(fadetrace())fprintf(stderr,"[fade] t=%lu start\n",now);}
     if(fading&&MEM16(0x1013CF40)==3){fade_start=0;fading=0;}
+    frame_fading=fading;
     if(fading){
         if(!fade_pixels)fade_pixels=malloc(640*480*4);
         unsigned k=(unsigned)((now-fade_start)*256u/FADE_MS);if(k>256)k=256;
@@ -318,7 +334,7 @@ static void bitmap_palette(HDC dc,const BITMAPINFO *info,UINT usage,RGBQUAD out[
     memset(out,0,256*sizeof *out);
     if(usage==DIB_PAL_COLORS){
         PALETTEENTRY entries[256]={0};uint32_t fallback[256];native32_system_palette(fallback);
-        UINT n=GetPaletteEntries(GetCurrentObject(dc,OBJ_PAL),0,256,entries);
+        UINT n=GetPaletteEntries(GetCurrentObject(dc,OBJ_PAL),0,256,entries);note_gdi_palette(entries,n);
         const WORD *indices=(const WORD*)info->bmiColors;
         for(int i=0;i<256;i++){unsigned k=indices[i];if(k>=256)continue;
             if(k<n){out[i].rgbRed=entries[k].peRed;out[i].rgbGreen=entries[k].peGreen;out[i].rgbBlue=entries[k].peBlue;}
@@ -479,6 +495,7 @@ static void show_primary(void) {
     if(in_present)return;in_present=1;
     const uint8_t *px;const uint32_t *pal;int w,h,pitch,bpp;unsigned seq;
     if(hle_dd_frame(&px,&w,&h,&pitch,&bpp,&pal,&seq)) {
+        frame_from_gdi=0;
         for(int i=0;i<256;i++){uint32_t c=pal?pal[i]:0;frame_palette[i]=((c&255)<<16)|(c&0xFF00)|((c>>16)&255);}
         present_frame f={px,w,h,bpp,pitch,frame_palette,4,3};
         if(!game_window)EnumWindows(find_window,0);
