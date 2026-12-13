@@ -114,6 +114,7 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **Manual.** *Manual & extras* in the launcher shows the game's README and the installer art from your own CD. If you have scans of the printed manual (the "G-Nome Manual & Box Scans" zip), *Tools > Add the manual scans* adds them there. Nothing is downloaded or uploaded.
 - **Controller.** Any Xbox-style pad works. Every button and trigger can be remapped on the launcher's *Controls* page.
 - **Playing in a window or on another monitor.** *Display > Keep playing when you click away* keeps the game running, with sound, when you click elsewhere. Off, it pauses and goes quiet like the 1997 game.
+- **Updates.** From 0.1.3 on, the launcher checks GitHub when it opens and offers new versions. An update replaces `GNome.exe` where it is (checked against GitHub's published SHA-256 first) and leaves `GNome Data` alone. *Tools > Check for updates* checks on demand.
 - **It's a beta.** Expect bugs, and please report them.
 
 ### Building it yourself

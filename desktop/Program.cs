@@ -21,6 +21,7 @@ internal static class Program
                 var stamp=DiscSetup.Install(source,expected,Path.Combine(installation.SetupFolder,"host-shims.dll"),new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)),default);
                 Console.WriteLine(JsonSerializer.Serialize(stamp));Console.WriteLine("library: "+DiscLibrary.Ensure());return 0;}
             if(setupFrom>=0)return 2;
+            if(args.Contains("--update-test"))return Updater.Test(new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)));   /* tests: GNOME_UPDATE_FEED, no dialogs */
             var scans=Array.IndexOf(args,"--add-scans");   /* tests: the Add the manual scans tool without dialogs */
             if(scans>=0&&scans+1<args.Length){Console.WriteLine("pages: "+DiscLibrary.ImportScans(args[scans+1],null));return 0;}
             if (!args.Contains("--no-launcher")) {
@@ -29,6 +30,8 @@ internal static class Program
                 if (args.Contains("--first-run")) { Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); ReleaseInfo.ShowOnce(); FirstRun.SetUpIfNeeded(); return 0; }
                 if (args.Length == 0 && (ReleaseInfo.NoticeDue() || FirstRun.Needed()) && Environment.ProcessPath is string self)
                     System.Diagnostics.Process.Start(self, "--first-run")?.WaitForExit();
+                Updater.CleanUp();
+                if (args.Length == 0) Updater.OfferAtStart();
                 /* The launcher's windows don't set an icon: give each one G-Nome's as it appears. */
                 Application.Idle += (_, _) => { if (AppIcon.Get() is Icon icon) foreach (Form form in Application.OpenForms) if (form.Icon != icon) form.Icon = icon; };
                 return CompanionApplication.Run(new GameAdapter(), args); }
@@ -40,7 +43,7 @@ internal static class Program
         catch (Exception ex) {
             Directory.CreateDirectory(GameAdapter.UserRoot);
             File.AppendAllText(Path.Combine(GameAdapter.UserRoot, "desktop-error.log"), ex + Environment.NewLine);
-            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")&&!args.Contains("--add-scans")) MessageBox.Show(ex.Message, "G-Nome could not start");
+            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")&&!args.Contains("--add-scans")&&!args.Contains("--update-test")) MessageBox.Show(ex.Message, "G-Nome could not start");
             return 1;
         }
     }

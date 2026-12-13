@@ -112,6 +112,9 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
 
     public IReadOnlyList<LauncherTool> Tools { get; } = new LauncherTool[]
     {
+        new("check-updates", "Check for updates",
+            "G-Nome checks GitHub for a newer version each time the launcher opens. This checks now. An update replaces GNome.exe where it is and keeps everything in GNome Data.",
+            context => Updater.CheckNowAsync(context.Owner, context.Progress), RequiresCleanDraft: false),
         new("bug-report", "Make a bug report",
             "Packs the logs, crash reports, settings, saves and a short system summary into one zip on your Desktop, ready to attach to a GitHub issue or send to the developer. Your Windows user name is left out. Works while the game is running too, and can then include a snapshot of a frozen game.",
             context => BugReport.MakeAsync(context.Values, context.Owner, context.Progress), RequiresCleanDraft: false),

@@ -8,6 +8,12 @@ Genuine native static x86 recompilation of supplied G-Nome using pcrecomp. Prese
 
 No browser/WebGL/WebView2, originalEXE+wrapper substitute, or player DirectPlay/SDK/compiler requirement. One self-contained Companion download with all data/music/runtime included, no imports/ROM/file prompts. Keep software fallback while qualifyingGPU. No unsolicited subagents, sibling-project changes, original-disc mutation or external publishing. User wants continued autonomous work and continuous handoff/TODO/reference documentation.
 
+## Claude session 7d (2026-12-13): 0.1.3-beta, in-place updater
+
+- `desktop/Updater.cs`: on launcher start (plain start only) a background check of `releases/latest`; Yes downloads `GNome.exe`, verifies size and the asset's GitHub `digest` (sha256; no digest = never installs), renames the running exe to `GNome.exe.old`, moves the new one in, restarts; `.old` is deleted on the next start. Cancel skips that version (`GNome Data/updates.json`). *Tools > Check for updates*. Companion's own updater (SDK 0.7.0) was not used: it installs side by side in `v<version>` folders, and players asked to keep the exe where it is.
+- Verified with two local builds (0.1.2 -> 0.1.3) and `GNOME_UPDATE_FEED` + `--update-test`: a wrong digest is refused with the exe byte-identical and no leftovers; the genuine one swaps in place, `.old` removed, `GNome Data` untouched; launcher smoke test passes.
+- Not yet done from DarkShadowRage's list: 16:9, menu frame rate (the game redraws menus ~16/s), model and movie mods.
+
 ## Claude session 7c (2026-12-13): 0.1.2-beta, DarkShadowRage's second round
 
 - **Menu fade-in** (`native/graphics.c`, `gnome_graphics_flush`): the game runs its 100-step AnimatePalette fade in ~50 ms here (Win98 footage: ~1.2 s, 7.4-8.6 s in the owner's video). Instead of re-timing the palette, a burst of >=16 AnimatePalette calls arms a present-time fade; the next non-black frame outside 3D play rises from black over 1200 ms. Movies and hard cuts never fade. `GNOME_NO_FADE=1` off, `GNOME_TRACE_FADE=1` traces draws/palette/presents. Verified: 0->33 mean brightness over 25 frames at 50 ms.
