@@ -34,6 +34,85 @@ text=(root/'.tools/pcrecomp/runtime/gpu3d/gpu3d.c').read_text()
 needle='    G.pic.left = (bw - w) / 2, G.pic.top = (bh - h) / 2,'
 if text.count(needle)!=1:raise RuntimeError('Review gpu3d layout() before building.')
 text=text.replace(needle,'    { extern int gnome_gpu_stretch(void); if (gnome_gpu_stretch()) w = bw, h = bh; }\n'+needle)
+# Blurred borders (GNOME_BLUR_BORDERS), as in the owner's FFMQ recomp: the bars beside a 4:3 picture show the
+# picture shrunk to about 16x12, softened and darkened to 55%, stretched over the whole window. All on the GPU:
+# each present copies the picture into a mipmapped texture; the next one draws a ~16x12 level of it first.
+needle='"  float4 c = mode == 1 ? t0.Sample(s_lin, i.uv)'
+if text.count(needle)!=1:raise RuntimeError('Review the gpu3d quad shader before building.')
+text=text.replace(needle,'"  if (mode == 5) { float tw, th; t0.GetDimensions(tw, th); float2 d = 0.5 / float2(tw, th);\\n"\n'
+    '"    float3 s = t0.Sample(s_lin, i.uv - d).rgb + t0.Sample(s_lin, i.uv + d).rgb + t0.Sample(s_lin, i.uv + float2(d.x, -d.y)).rgb + t0.Sample(s_lin, i.uv + float2(-d.x, d.y)).rgb;\\n"\n'
+    '"    return float4(s * (0.55 / 4.0), 1); }\\n"\n'+needle)
+needle='void gpu3d_present(const gpu3d_image* over, int key) {'
+if text.count(needle)!=1:raise RuntimeError('Review gpu3d_present before building.')
+text=text.replace(needle,r'''static ID3D11Texture2D* blur_t;
+static ID3D11ShaderResourceView *blur_all, *blur_lvl;
+static int blur_w, blur_h, blur_ok;
+static int blur_on(void) {
+    extern int gnome_blur_borders(void);
+    return gnome_blur_borders() && G.pic.left >= 0 && G.pic.top >= 0 && G.pic.right <= G.bw && G.pic.bottom <= G.bh &&
+           (G.pic.right - G.pic.left < G.bw || G.pic.bottom - G.pic.top < G.bh);
+}
+static void blur_draw(void) {
+    if (!blur_ok || !blur_lvl) return;
+    struct { float src[2], dst[2]; int mode, over, pad[2]; } cb = { { 16, 12 }, { (float)G.bw, (float)G.bh }, 5, 0, { 0, 0 } };
+    void* m = map(G.cb_q, D3D11_MAP_WRITE_DISCARD);
+    if (!m) return;
+    memcpy(m, &cb, sizeof cb);
+    unmap(G.cb_q);
+    D3D11_VIEWPORT vp = { 0, 0, (float)G.bw, (float)G.bh, 0, 1 };
+    ID3D11DeviceContext_RSSetViewports(G.ctx, 1, &vp);
+    ID3D11DeviceContext_OMSetRenderTargets(G.ctx, 1, &G.bb_rtv, NULL);
+    ID3D11DeviceContext_OMSetBlendState(G.ctx, G.bs_opaque, NULL, 0xFFFFFFFF);
+    ID3D11DeviceContext_OMSetDepthStencilState(G.ctx, G.ds_off, 0);
+    ID3D11DeviceContext_RSSetState(G.ctx, G.rs[CULL_NONE][0]);
+    ID3D11DeviceContext_IASetInputLayout(G.ctx, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(G.ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(G.ctx, G.vs_quad, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(G.ctx, G.ps_quad, NULL, 0);
+    ID3D11DeviceContext_PSSetConstantBuffers(G.ctx, 0, 1, &G.cb_q);
+    ID3D11SamplerState* ss[2] = { G.s_lin, G.s_pt };
+    ID3D11DeviceContext_PSSetSamplers(G.ctx, 0, 2, ss);
+    ID3D11DeviceContext_PSSetShaderResources(G.ctx, 0, 1, &blur_lvl);
+    ID3D11DeviceContext_Draw(G.ctx, 3, 0);
+    ID3D11ShaderResourceView* none = NULL;
+    ID3D11DeviceContext_PSSetShaderResources(G.ctx, 0, 1, &none);
+}
+static void blur_capture(void) {
+    int w = G.pic.right - G.pic.left, h = G.pic.bottom - G.pic.top;
+    if (w < 32 || h < 24) return;
+    if (!blur_t || blur_w != w || blur_h != h) {
+        RELEASE(blur_lvl, ID3D11ShaderResourceView);
+        RELEASE(blur_all, ID3D11ShaderResourceView);
+        RELEASE(blur_t, ID3D11Texture2D);
+        blur_ok = 0;
+        D3D11_TEXTURE2D_DESC td = { (UINT)w, (UINT)h, 0, 1, DXGI_FORMAT_B8G8R8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT,
+                                    D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS };
+        if (FAILED(ID3D11Device_CreateTexture2D(G.dev, &td, NULL, &blur_t))) return;
+        ID3D11Device_CreateShaderResourceView(G.dev, (ID3D11Resource*)blur_t, NULL, &blur_all);
+        int level = 0;   /* the smallest level still about 16x12 */
+        while ((h >> (level + 1)) >= 12 && (w >> (level + 1)) >= 16) level++;
+        D3D11_SHADER_RESOURCE_VIEW_DESC vd;
+        memset(&vd, 0, sizeof vd);
+        vd.Format = DXGI_FORMAT_B8G8R8A8_UNORM, vd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        vd.Texture2D.MostDetailedMip = (UINT)level, vd.Texture2D.MipLevels = 1;
+        ID3D11Device_CreateShaderResourceView(G.dev, (ID3D11Resource*)blur_t, &vd, &blur_lvl);
+        blur_w = w, blur_h = h;
+    }
+    if (!blur_all || !blur_lvl) return;
+    ID3D11DeviceContext_OMSetRenderTargets(G.ctx, 0, NULL, NULL);
+    D3D11_BOX box = { (UINT)G.pic.left, (UINT)G.pic.top, 0, (UINT)G.pic.right, (UINT)G.pic.bottom, 1 };
+    ID3D11DeviceContext_CopySubresourceRegion(G.ctx, (ID3D11Resource*)blur_t, 0, 0, 0, 0, (ID3D11Resource*)G.bb, 0, &box);
+    ID3D11DeviceContext_GenerateMips(G.ctx, blur_all);
+    blur_ok = 1;
+}
+
+'''+needle)
+needle='    ID3D11DeviceContext_ClearRenderTargetView(G.ctx, G.bb_rtv, black);\n    if (G.began && G.t3d) {'
+if text.count(needle)!=1:raise RuntimeError('Review gpu3d_present before building.')
+text=text.replace(needle,'    ID3D11DeviceContext_ClearRenderTargetView(G.ctx, G.bb_rtv, black);\n    int blur = blur_on();\n    if (blur) blur_draw();\n    if (G.began && G.t3d) {')
+needle='    if (G.shot_due) {   /* before the swap'
+if text.count(needle)!=1:raise RuntimeError('Review gpu3d_present before building.')
+text=text.replace(needle,'    if (blur) blur_capture(); else blur_ok = 0;\n'+needle)
 text=text.replace('#include "gpu3d.h"','#include "'+(root/'.tools/pcrecomp/runtime/gpu3d/gpu3d.h').as_posix()+'"')
 out=root/'build/gpu3d.c'
 if not out.exists() or out.read_text()!=text:out.write_text(text)

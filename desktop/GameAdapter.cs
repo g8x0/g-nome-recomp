@@ -59,6 +59,11 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
             new("display.aspect", "Display", "Wide screens", OptionKind.Choice, OptionValue.From("original"),
                 "How G-Nome fills a screen wider than 4:3. Original: the 1997 picture with bars at the sides. Stretch: the picture is stretched to fill the screen. True widescreen: you see more of the world at the sides, with the cockpit and HUD in the middle as designed; needs Graphics > 3D renderer > Hardware 3D (with Original it shows bars). Menus stay 4:3 in true widescreen.",
                 Choices: new[]{new ChoiceItem("original", "Original 4:3"),new ChoiceItem("stretch", "Stretch to fill"),new ChoiceItem("wide", "True widescreen (Hardware 3D)")}),
+            new("display.frame-rate", "Display", "Frame rate", OptionKind.Choice, OptionValue.From("30"),
+                "In 1997 G-Nome drew missions at 30 frames a second. Higher draws more often; the game itself runs at the same speed. Network games always use 30. With Vertical sync on, your display's refresh rate is the limit.",
+                Choices: new[]{new ChoiceItem("30", "30 (original)"),new ChoiceItem("60", "60"),new ChoiceItem("120", "120")}),
+            new("display.blur-borders", "Display", "Blurred borders", OptionKind.Boolean, OptionValue.From(false),
+                "Fills the bars beside the 4:3 picture with a soft, darkened blur of the game, so they take on the scene's colours. Works with both 3D renderers; does nothing with Stretch to fill."),
             new("display.background-play", "Display", "Keep playing when you click away", OptionKind.Boolean, OptionValue.From(false),
                 "The game keeps running, with sound, when you click another window or monitor. Off: it pauses and goes quiet until you click back, as in 1997."),
             new("saves.folder", "Saves", "Save folder", OptionKind.Text, OptionValue.From(""),
@@ -131,6 +136,16 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
         new("bug-report", "Make a bug report",
             "Packs the logs, crash reports, settings, saves and a short system summary into one zip on your Desktop, ready to attach to a GitHub issue or send to the developer. Your Windows user name is left out. Works while the game is running too, and can then include a snapshot of a frozen game.",
             context => BugReport.MakeAsync(context.Values, context.Owner, context.Progress), RequiresCleanDraft: false),
+        new("hosting", "What do I tell players? (hosting)",
+            "Shows the port and the address players type to join your game, checks Windows Firewall, and copies the address. In the game choose Network > Host > Internet TCP/IP; there is no address box in the game itself.",
+            context => Hosting.ShowAsync(context.Owner as IWin32Window, Port(context.Values)), RequiresCleanDraft: false),
+        new("firewall", "Allow multiplayer through Windows Firewall",
+            "For hosting. Lets other players reach your game on the multiplayer port (TCP and UDP) on every network type, and keeps working after updates: Windows' own Allow prompt is tied to one version of the game and can hide behind a fullscreen game. Asks for administrator permission once. Over the internet you also need the port forwarded on your router to this PC, or a VPN.",
+            context =>
+            {
+                MessageBox.Show(context.Owner as IWin32Window, Firewall.Request(Port(context.Values)), "Windows Firewall", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return Task.CompletedTask;
+            }, RequiresCleanDraft: false),
         new("fetch-art", "Get the artwork from your CD",
             "The launcher's background and the Key art page come from your G-Nome CD. Installed before 0.1.2, or missing them? Point to the CD or disc image you installed from: only that picture is copied, nothing is reinstalled.",
             context => { FirstRun.ArtIfMissing(context.Owner as IWin32Window, true); return Task.CompletedTask; }, RequiresCleanDraft: false),
@@ -158,6 +173,10 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
             _ => { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(BugReport.IssuesUrl) { UseShellExecute = true })?.Dispose(); return Task.CompletedTask; },
             RequiresCleanDraft: false),
     };
+
+    private static int Port(IReadOnlyDictionary<string, System.Text.Json.JsonElement> values) =>
+        values.TryGetValue("multiplayer.port", out var p) && p.ValueKind == System.Text.Json.JsonValueKind.Number ? p.GetInt32()
+        : values.TryGetValue("multiplayer.port", out var s) && int.TryParse(s.ToString(), out var parsed) ? parsed : 47700;
 
     private static async Task AddScansAsync(object? owner, IProgress<OperationProgress>? progress)
     {
@@ -247,6 +266,8 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
                 {"GNOME_ART_PACKS",Value("mods.art-packs").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_ART_EXPORT",Value("mods.art-export").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_MOVIE_MODS",Value("graphics.movie-mods").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
+                {"GNOME_FRAME_MS",Value("display.frame-rate") switch{"60"=>"15","120"=>"7",_=>"0"}},
+                {"GNOME_BLUR_BORDERS",Value("display.blur-borders").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_BACKGROUND_PLAY",Value("display.background-play").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_UPNP",Value("multiplayer.upnp").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"}});
     }

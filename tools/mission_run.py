@@ -117,8 +117,9 @@ def run_one(index, name, out, a):
     env = os.environ.copy()
     env.update(PCRECOMP_MUTE='1', GNOME_NATIVE_PROBE='isolated', NATIVE32_HEADLESS='gnome-test', GNOME_GAMEPAD='0',
                GNOME_GPU3D='1' if a.renderer == 'hardware' else '0', GNOME_GPU3D_SKIP_SOFTWARE='1', GNOME_MULTI_INSTANCE='1',
-               GNOME_PRESENT_LOG=str(folder / 'presents.csv'), PRESENT_SHOT=str(folder / 'shots' / 's'),
+               PRESENT_SHOT=str(folder / 'shots' / 's'),
                PRESENT_SHOT_AT=str(int(launch + 12)), PRESENT_SHOT_COUNT=str(max(1, int(a.play // 5))), PRESENT_SHOT_EVERY_MS='5000')
+    if not a.no_present_log: env['GNOME_PRESENT_LOG'] = str(folder / 'presents.csv')
     links = []
     if 'GNOME_USER_DATA' not in os.environ:          # a shared folder only when asked for (exports)
         ud = folder / 'user-data'; ud.mkdir(); env['GNOME_USER_DATA'] = str(ud)
@@ -191,6 +192,7 @@ def sheet(out, results):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('output'); ap.add_argument('--renderer', default='hardware', choices=['hardware', 'original'])
+    ap.add_argument('--no-present-log', action='store_true', help='frame-rate measurement: no per-frame checksums (presents.csv), as players run')
     ap.add_argument('--play', type=float, default=45); ap.add_argument('--missions', default='all')
     ap.add_argument('--jobs', type=int, default=1, help='missions at once (frame rates are only comparable with 1)')
     ap.add_argument('--pack', help='a user data folder whose Models, Textures and Art Replace folders are the pack')

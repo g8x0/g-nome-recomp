@@ -115,10 +115,25 @@ static int clip_w(int x,int w){return x>=W?0:x+w>W?W-x:w;}
 static int clip_h(int y,int h){return y>=H?0:y+h>H?H-y:h;}
 static struct {uint32_t texture,pixels,hash,tint;int level,dumped;unsigned used,version;uint64_t th;gpu3d_tex *gpu,*repl;} cache[CACHE];
 static unsigned palette_steady; /* scenes the palette has not changed for (export waits for it: a mission's first scene has an unset, black palette) */
-static int readable(uint32_t p,size_t n){MEMORY_BASIC_INFORMATION m;return p&&VirtualQuery((void*)(uintptr_t)p,&m,sizeof m)==sizeof m&&m.State==MEM_COMMIT&&!(m.Protect&(PAGE_NOACCESS|PAGE_GUARD))&&(uintptr_t)p+n<=(uintptr_t)m.BaseAddress+m.RegionSize;}
+/* Is guest memory [p, p+n) committed and readable? Called for every polygon and vertex, so the answers are kept
+   per region (a few, most recent first) for one frame: VirtualQuery per call was 40% of the game thread's time on
+   Hardware 3D (profiled 2026-12-13). readable_frame() forgets them at each present, so a region freed between
+   frames is queried again. */
+enum{READ_CACHE=8};static struct{uintptr_t lo,hi;}read_cache[READ_CACHE];static unsigned read_next;
+static void readable_frame(void){memset(read_cache,0,sizeof read_cache);}
+static int readable(uint32_t p,size_t n){
+    if(!p)return 0;uintptr_t lo=p,hi=(uintptr_t)p+n;
+    for(unsigned i=0;i<READ_CACHE;i++)if(lo>=read_cache[i].lo&&hi<=read_cache[i].hi&&read_cache[i].hi)return 1;
+    MEMORY_BASIC_INFORMATION m;if(VirtualQuery((void*)(uintptr_t)p,&m,sizeof m)!=sizeof m||m.State!=MEM_COMMIT||(m.Protect&(PAGE_NOACCESS|PAGE_GUARD)))return 0;
+    uintptr_t end=(uintptr_t)m.BaseAddress+m.RegionSize;if(hi>end)return 0;
+    read_cache[read_next].lo=(uintptr_t)m.BaseAddress;read_cache[read_next].hi=end;read_next=(read_next+1)%READ_CACHE;return 1;
+}
 static float real(uint32_t p){float f;memcpy(&f,(void*)(uintptr_t)p,4);return f;}
 static int active(void){if(enabled<0)enabled=getenv("GNOME_GPU3D")&&atoi(getenv("GNOME_GPU3D"))!=0;return enabled;}
 int gnome_gpu_live_on(void){return active()&&opened;}
+/* GNOME_BLUR_BORDERS=1: the bars beside a 4:3 picture show a soft, darkened blur of it (gpu3d, both renderers). */
+int gnome_gpu_stretch(void);
+int gnome_blur_borders(void){static int on=-1;if(on<0){const char *e=getenv("GNOME_BLUR_BORDERS");on=e&&atoi(e)&&!gnome_gpu_stretch();}return on;}
 int gnome_gpu_stretch(void){static int on=-1;if(on<0){const char *e=getenv("GNOME_ASPECT");on=e&&!_stricmp(e,"stretch");}return on;}
 /* Hor+ (widescreen.c): this scene's widening; RenderWare projected it squeezed by this much. */
 static float wide=1,wide_y=1;float gnome_widescreen_k(void);float gnome_widescreen_ky(void);
@@ -379,7 +394,7 @@ static void art_palette(const present_frame *f,uint32_t sys[256]){
    Original renderer is otherwise never changed. Exports alone need no drawing: the frame is only matched. */
 static int original_art(void *hw,const present_frame *f,int scale,int vsync){
     static int mode=-1;int gnome_frame_fading(void);
-    if(mode<0){mode=gnome_art_replacing()?1:0;if(mode)fprintf(stderr,"[art] Original renderer: drawing replacement pictures through Direct3D 11\n");}
+    if(mode<0){mode=gnome_art_replacing()||gnome_blur_borders()?1:0;if(mode)fprintf(stderr,"[art] Original renderer: drawing through Direct3D 11 (%s)\n",gnome_art_replacing()?"replacement pictures":"blurred borders");}
     const uint32_t *rgb=present_xrgb(f);if(!rgb)return 0;
     if(!mode){if(gnome_art_wanted()&&f->w==W&&f->h==H&&!gnome_frame_fading()){uint32_t sys[256];art_palette(f,sys);memcpy(over,rgb,sizeof over);gnome_art_present(over,sys,KEY);}return 0;}
     if(!opened){if(!gpu3d_open(hw,0,0)){mode=0;fprintf(stderr,"[art] Original renderer: no Direct3D 11, replacement pictures are off\n");return 0;}opened=1;}
@@ -387,7 +402,7 @@ static int original_art(void *hw,const present_frame *f,int scale,int vsync){
     gpu3d_image frame={.bits=(void*)rgb,.w=f->w,.h=f->h,.pitch=f->w*4,.bpp=32,.rmask=0xFF0000,.gmask=0xFF00,.bmask=255};
     if(f->w!=W||f->h!=H){gpu3d_present(&frame,-1);return 1;}   /* a movie mod's picture */
     memcpy(over,rgb,sizeof over);int art=0;
-    if(!gnome_frame_fading()){uint32_t sys[256];art_palette(f,sys);art=gnome_art_present(over,sys,KEY);}
+    if(gnome_art_wanted()&&!gnome_frame_fading()){uint32_t sys[256];art_palette(f,sys);art=gnome_art_present(over,sys,KEY);}
     gpu3d_view(W,H,1);gpu3d_begin(&frame,-1);if(art)gnome_art_draw();
     {const char *shot_path=getenv("PRESENT_SHOT");static int shot;static DWORD t0;if(!t0)t0=GetTickCount();
      if(shot_path){int count=getenv("PRESENT_SHOT_COUNT")?atoi(getenv("PRESENT_SHOT_COUNT")):1,every=getenv("PRESENT_SHOT_EVERY_MS")?atoi(getenv("PRESENT_SHOT_EVERY_MS")):500;
@@ -399,7 +414,8 @@ static int original_art(void *hw,const present_frame *f,int scale,int vsync){
     return 1;
 }
 int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,int vsync){
-    if(!active()&&hw&&gnome_art_wanted()&&original_art(hw,f,scale,vsync))return 1;
+    readable_frame();
+    if(!active()&&hw&&(gnome_art_wanted()||gnome_blur_borders())&&original_art(hw,f,scale,vsync))return 1;
     if(!active()||!hw){
         if(hw&&(getenv("GNOME_PRESENT_LOG")||getenv("PRESENT_SHOT")||gnome_playtest_active())){const uint32_t *px=present_xrgb(f);
             /* PRESENT_SHOT on the Original renderer too: same timing as the hardware series,

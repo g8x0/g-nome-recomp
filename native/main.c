@@ -32,10 +32,23 @@ static void pacing(int presented,int slept){
     n++;p+=presented;z+=slept;DWORD now=GetTickCount();if(!last){last=now;return;}if(now-last<1000)return;
     FILETIME c,e,k,u;GetThreadTimes(GetCurrentThread(),&c,&e,&k,&u);ULONGLONG cpu=(((ULONGLONG)k.dwHighDateTime<<32|k.dwLowDateTime)+((ULONGLONG)u.dwHighDateTime<<32|u.dwLowDateTime))/10000;
     fprintf(stderr,"[pacing] ms=%lu presents=%u services=%u sleeps=%u cpu_ms=%llu state=%u\n",now-last,p,n,z,cpu-cpu0,MEM16(0x1013CF40));
+    {uint32_t v=MEM32(0x1013CFB0);if(v)fprintf(stderr,"[pacing] view=%08X type=%u period=%u game_fps=%u\n",v,MEM32(v+0xEC),MEM32(v+0xF4),MEM32(0x1013A7D8));}
     cpu0=cpu;last=now;n=p=z=0;
+}
+/* GNOME_FRAME_MS=n (experiment): the game draws a mission frame only when its main view object's periodic
+   tick comes due (RENDER.R32 0x1012999B: period +0xF4, measured 30 ms = its 30 fps). Objects advance by elapsed
+   time (0x10128FB2), so a shorter period means more frames, not a faster game (2026-12-13: same positions at the
+   same moments at 30 and 15 ms). Network games keep 30: peers exchange state on these ticks. */
+static int gn_networked;
+static void frame_period(void){
+    static int want=-1;if(want<0){const char *e=getenv("GNOME_FRAME_MS");want=e?atoi(e):0;if(want<5||want>29)want=0;}
+    if(!want)return;uint32_t v=MEM32(0x1013CFB0);if(!v||MEM32(v+0xEC)!=6)return;
+    if(gn_networked){if(MEM32(v+0xF4)==(uint32_t)want)MEM32(v+0xF4)=30;return;}
+    if(MEM32(v+0xF4)==30)MEM32(v+0xF4)=(uint32_t)want;
 }
 static void service(void) {
     static unsigned calls;
+    frame_period();
     sub_1001C130();
     {int presented=gnome_graphics_flush();if(!presented)Sleep(1);pacing(presented,!presented);}
     gnome_capture_scene();
@@ -223,7 +236,12 @@ void gnome_upnp_hosting(void);
 static void gn_create_session(void) {
     recomp_func_t traced = nettrace_lookup(0x10202E79u);
     if (traced) traced(); else sub_10202E79();
-    if (g_eax) gnome_upnp_hosting();
+    if (g_eax) { gn_networked = 1; gnome_upnp_hosting(); }
+}
+static void gn_join_session(void) {
+    gn_networked = 1;
+    recomp_func_t traced = nettrace_lookup(0x10202CC7u);
+    if (traced) traced(); else sub_10202CC7();
 }
 /* Called (via tools/patch_lift.py) where NETGN would launch Mplayer.com: the provider list hides that
    entry, but its empty row could still be clicked and opened the dead service's "Connect to Mplayer"
@@ -233,6 +251,7 @@ recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x10202359u) return gn_enum_providers;
     if (va == 0x10202E79u) return gn_create_session;
     if (va == 0x10202AC2u) return gn_enum_sessions;
+    if (va == 0x10202CC7u) return gn_join_session;
     if (va == 0x1001AF10u) return gn_run_msg;
     recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va);
 }
