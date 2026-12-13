@@ -6,7 +6,7 @@ G-Nome can draw your own art instead of the 1997 originals:
 |---|---|---|
 | **Textures** | the pictures on the 3D world: mechs, terrain, buildings, sky details | Hardware 3D |
 | **Models** | the 3D shapes themselves: mechs, vehicles, buildings, trees, rocks | Hardware 3D |
-| **2D art** | menus, buttons, the cockpit, HUD panels and gauges, portraits, radar; also **wider-than-4:3 cockpits and HUDs** | Hardware 3D |
+| **2D art** | menus, buttons, the cockpit, HUD panels and gauges, portraits, radar; also **wider-than-4:3 cockpits and HUDs** | either renderer (wider-than-4:3 needs Hardware 3D) |
 | **Movies** | the intro and story videos | either renderer |
 
 Everything works the same way: **export** what the game draws, **edit** it at any resolution, **drop** it in a
@@ -29,8 +29,11 @@ the original is back.
 
 ## Before you start
 
-1. In the launcher, set **Graphics > 3D renderer** to **Hardware 3D**. Texture, model and 2D art mods are drawn
-   by the GPU renderer; the Original renderer always shows the 1997 picture.
+1. For texture and model mods, set **Graphics > 3D renderer** to **Hardware 3D**: they are drawn by the GPU
+   renderer, and the Original renderer always shows the 1997 3D. **2D art works with either renderer.** On
+   Original, the game's 640x480 picture (its software 3D included) is the background and your pictures are drawn
+   over it at your screen's resolution; this switches on when the game starts with at least one picture in
+   `Art\Replace` (add the first one, then restart; after that, changes show while you play).
 2. Open the **Mods** page. Every mod option is there, plus buttons that open the right folders.
 3. All mod folders live in **`GNome Data`**, next to `GNome.exe`:
 
@@ -278,7 +281,8 @@ Players unzip it into `GNome Data` (next to `GNome.exe`) and say yes to merging 
 ## Troubleshooting
 
 **Nothing changes.**
-- Is **Graphics > 3D renderer** set to **Hardware 3D**?
+- Textures and models: is **Graphics > 3D renderer** set to **Hardware 3D**?
+- 2D art on the Original renderer: was a picture already in `Art\Replace` when the game started?
 - Is the pack option on in **Mods**?
 - Does the file name start with exactly the 16 digits of the export? Copy them from the exported file.
 - Check the log: **Tools > Open the logs folder**, newest `runtime-*.log`. On start it says how many

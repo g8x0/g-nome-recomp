@@ -319,3 +319,4 @@ void gnome_art_draw(void) {
     }
 }
 int gnome_art_wanted(void) { return active(); }
+int gnome_art_replacing(void) { init(); return packs_on && file_count > 0; }

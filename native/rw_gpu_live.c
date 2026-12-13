@@ -360,7 +360,39 @@ static int index_over(void){
     }
     return key_index;
 }
+/* The art palette for a frame: the GDI palette for menus and still screens, else the frame's own (DirectDraw). */
+static void art_palette(const present_frame *f,uint32_t sys[256]){
+    int gnome_frame_palette(uint32_t*);void gnome_art_source(int);int gdi=gnome_frame_palette(sys);
+    if(!gdi){if(f&&f->bpp==8&&f->pal)memcpy(sys,f->pal,256*4);else native32_system_palette(sys);}
+    gnome_art_source(gdi);
+}
+/* The Original renderer with 2D art. Its frames are whole pictures (the software 3D included), so the frame is the
+   background, the replacement pictures are drawn over it at the screen's resolution, and the frame goes on top
+   with holes where they are. Chosen once, at the first frame, when replacement pictures are installed: the
+   Original renderer is otherwise never changed. Exports alone need no drawing: the frame is only matched. */
+static int original_art(void *hw,const present_frame *f,int scale,int vsync){
+    static int mode=-1;int gnome_frame_fading(void);
+    if(mode<0){mode=gnome_art_replacing()?1:0;if(mode)fprintf(stderr,"[art] Original renderer: drawing replacement pictures through Direct3D 11\n");}
+    const uint32_t *rgb=present_xrgb(f);if(!rgb)return 0;
+    if(!mode){if(gnome_art_wanted()&&f->w==W&&f->h==H&&!gnome_frame_fading()){uint32_t sys[256];art_palette(f,sys);memcpy(over,rgb,sizeof over);gnome_art_present(over,sys,KEY);}return 0;}
+    if(!opened){if(!gpu3d_open(hw,0,0)){mode=0;fprintf(stderr,"[art] Original renderer: no Direct3D 11, replacement pictures are off\n");return 0;}opened=1;}
+    g_gpu3d.scale=scale;g_gpu3d.vsync=vsync;g_gpu3d.filter=GPU3D_FILTER_GAME;g_gpu3d.msaa=1;gpu3d_resize();
+    gpu3d_image frame={.bits=(void*)rgb,.w=f->w,.h=f->h,.pitch=f->w*4,.bpp=32,.rmask=0xFF0000,.gmask=0xFF00,.bmask=255};
+    if(f->w!=W||f->h!=H){gpu3d_present(&frame,-1);return 1;}   /* a movie mod's picture */
+    memcpy(over,rgb,sizeof over);int art=0;
+    if(!gnome_frame_fading()){uint32_t sys[256];art_palette(f,sys);art=gnome_art_present(over,sys,KEY);}
+    gpu3d_view(W,H,1);gpu3d_begin(&frame,-1);if(art)gnome_art_draw();
+    {const char *shot_path=getenv("PRESENT_SHOT");static int shot;static DWORD t0;if(!t0)t0=GetTickCount();
+     if(shot_path){int count=getenv("PRESENT_SHOT_COUNT")?atoi(getenv("PRESENT_SHOT_COUNT")):1,every=getenv("PRESENT_SHOT_EVERY_MS")?atoi(getenv("PRESENT_SHOT_EVERY_MS")):500;
+        DWORD due=(DWORD)(getenv("PRESENT_SHOT_AT")?atoi(getenv("PRESENT_SHOT_AT")):30)*1000+(DWORD)shot*(DWORD)(every>0?every:500);
+        if(shot<(count>1?count:1)&&GetTickCount()-t0>=due&&!gpu3d_shot_pending()){char path[MAX_PATH];if(count>1)snprintf(path,sizeof path,"%s-%02d.bmp",shot_path,shot);else snprintf(path,sizeof path,"%s",shot_path);gpu3d_shot(path);shot++;}}}
+    gpu3d_image img={.bits=over,.w=W,.h=H,.pitch=W*4,.bpp=32,.rmask=0xFF0000,.gmask=0xFF00,.bmask=255};
+    gpu3d_present(&img,art?KEY:-1);
+    if(getenv("GNOME_PRESENT_LOG")||gnome_playtest_active()){present_log(rgb,MEM16(0x1013CF40),"sw-art");gnome_playtest_present(rgb,0,MEM16(0x1013CF40));}
+    return 1;
+}
 int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,int vsync){
+    if(!active()&&hw&&gnome_art_wanted()&&original_art(hw,f,scale,vsync))return 1;
     if(!active()||!hw){
         if(hw&&(getenv("GNOME_PRESENT_LOG")||getenv("PRESENT_SHOT")||gnome_playtest_active())){const uint32_t *px=present_xrgb(f);
             /* PRESENT_SHOT on the Original renderer too: same timing as the hardware series,
