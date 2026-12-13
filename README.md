@@ -129,7 +129,7 @@ Developers: start with [HANDOFF.md](HANDOFF.md) for the current state, exact too
 
 ## Credits
 
-- **[DarkShadowRage](https://www.youtube.com/user/DarkShadowRage2)**: the reason this project exists. He asked for G-Nome to be brought back, supplied the game manual scans, reference card and launcher art, and kept the feedback coming. He also streams on Twitch, so go say hi.
+- **[DarkShadowRage](https://www.youtube.com/user/DarkShadowRage2)**: the reason this project exists. He asked for G-Nome to be brought back, supplied the game manual scans, reference card and launcher art, and kept the feedback coming. He also streams on [Twitch](https://www.twitch.tv/darkshadowrage), so go say hi.
 - **7th Level**: for making G-Nome in 1997.
 - **[pcrecomp](https://github.com/sp00nznet/pcrecomp)** by sp00nznet and contributors: the static recompilation toolkit this is built on.
 - **[Companion launcher](https://github.com/rages4calm/companion-launcher)**: the launcher shell.
