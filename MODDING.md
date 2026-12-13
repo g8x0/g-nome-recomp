@@ -223,6 +223,10 @@ picture's height an exact multiple of the original's, and its width that height 
 leftwards), add **`_anchor-right`** to its file name: its right edge stays where the original's was and it grows
 to the left. **`_anchor-left`** keeps the left edge and grows to the right.
 
+Inside the 4:3 picture an extension is covered by whatever the game draws there (the cockpit frame, other
+panels), so it only shows in the side areas. Where two extended pieces overlap, the one the game draws later is
+on top.
+
 **What shows where:**
 
 - *True widescreen*: the extension is drawn into the sides.
