@@ -1,0 +1,146 @@
+# Bringing G-Nome multiplayer back
+
+Research notes, 2026-12-12. Constraint from the owner and the streamer: **nobody pays anything**, including the players, the project and any server.
+
+## What the game did in 1997
+
+Evidence from the disc and the manual, pages 16–19:
+
+- **Up to 8 players.** Two game types: **Deathmatch** (free-for-all or teams, frag limit 1–10 or unlimited) and **Cooperative**.
+- Host options: AI players, HAWC regeneration, and a lobby with chat. The game supplies its own trivia topics when the chat goes quiet (`TRIVIA.DAT`/`TRIVIA.IDX`).
+- The host launches the game when every player is set to Go, and can reject a player or abort.
+- The game's network module is `NETGN.R32`. It talks to **DirectPlay** (`DPLAYX.dll`, DirectX 3.0a) through its own wrappers: `DPCreateSession`, `DPEnumSessions`, `DPJoinSession`, `DPCreatePlayer`, `DPEnumPlayers`, `DPInitSerialAddress` and so on.
+  - The manual lists every DirectPlay "protocol" of the time: TCP/IP, IPX/SPX, modem and serial cable.
+  - For internet play the joiner typed in the host's IP address. There was no server browser.
+- The second provider is **"MPath MPlayer"**. `NETGN.R32` loads `Mpn.dll` on demand, which runs `MPLAYNOW.EXE`. `MPLAYNOW.INI` contains just `mode=WEB_LAUNCH` and `www.mplayer.com/cgi-bin/mplayer-set-up.sh?distribution=14N`, so it was only a launcher for the Mplayer.com website.
+  - Mplayer.com ran from late 1996 until early 2001, when it was folded into GameSpy Arcade ([Wikipedia](https://en.wikipedia.org/wiki/MPlayer.com)). GameSpy itself shut down in 2014.
+  - **That provider is dead and cannot be revived. It should be removed or replaced** (see below).
+- The netcode was built for a 9600-baud modem (manual p.18), so the traffic is tiny, around 1 KB/s per player. That matters: even relaying every byte costs next to nothing.
+
+## What our build already has
+
+- pcrecomp ships `dplay32` (`.tools/pcrecomp/runtime/native32/dplay32.c`). It is a DirectPlay rewrite over TCP, first written for the X-Wing vs. TIE Fighter recompilation and extended for Galactic Battlegrounds.
+- G-Nome's `native/main.c` already routes `DPLAYX.dll#1/#2/#4` to it, so **no Windows DirectPlay is needed**.
+- How it works:
+  - The host listens on port 47700 (TCP and UDP).
+  - Joiners find sessions by LAN broadcast, on 127.0.0.1, at the address typed into the game, or via `PCRECOMP_DPLAY_HOST`.
+  - The host relays all traffic in a star.
+  - Not supported: host migration, passwords, voice.
+- Verified today in the native build with no DirectPlay installed: Network → Host, Join and Protocol all open. The provider list shows "Internet TCP/IP Connection For DirectPlay" (ours) and "MPath MPlayer" (dead).
+- **Not verified yet:** an actual hosted game with a second player.
+
+## Test results: two copies on one PC (2026-12-12)
+
+The test ran two G-Nome copies on one hidden desktop over loopback (`tools/net_duo.py`, port 47791), on a separate build in `build/native-mp`.
+
+**Bugs found and fixed (all in G-Nome's own `native/main.c`; `.tools/pcrecomp` is unchanged):**
+
+1. **Picking "Internet TCP/IP" crashed the game.**
+   - NETGN's `DPInit` asks the lobby's `EnumAddressTypes` which address the provider needs. The pinned dplay32 leaves that method unsupported.
+   - Fix: G-Nome patches in a version that answers `DPAID_INet`. The same method should go upstream to pcrecomp.
+2. **The stack ended up 4 bytes off after creating the lobby.**
+   - `DirectPlayLobbyCreateA` takes 5 arguments, so the shim must pop 24 bytes. It popped 28.
+   - NETGN's stack frame hid the error until its saved registers came back wrong, and the script runtime crashed on return.
+3. **A second copy quit at startup.**
+   - G-NOME.EXE's `WinMain` calls `FindWindowA("VIEW_CLASS")` and exits if a game window already exists.
+   - `GNOME_MULTI_INSTANCE=1` makes that lookup miss, so two copies can run on one PC (testing, or a same-PC LAN game). By default the original behaviour is unchanged.
+
+**What then worked, end to end:**
+
+- **Host:** Network → Host → Internet TCP/IP, then the game name and the player's call sign, then the setup screen. The setup screen has maps (Last Defense, RedHot Bottleneck, King of the Hill), Deathmatch/Cooperative, Team Play, AI Players, HAWC Regeneration and Frag Limit. DONE opens the lobby.
+  - pcrecomp's log: `hosting "Gnome Test"`, `Open create`, `CreatePlayer "Host"`.
+- **Joiner:** Network → Join → Internet TCP/IP. The hosted game appears under Games Available, found by local broadcast. Clicking it and typing a call sign runs `DPJoinSession` and `DPCreatePlayer`. The lobby lists both players, and the game's trivia chat appears on both machines.
+- **Lobby:** clicking a field cycles its value: team, race (Union…), vehicle (Sentry…), status WAIT/GO. Changing the team resets the status to WAIT. The host has LAUNCH, REJECT, ABORT and SETUP; the joiner has ABORT and SETUP.
+- **LAUNCH:** both copies load Last Defense into their own cockpits at different spawn points, with no faults.
+  - During play, the joiner received a steady stream of game messages from the host: about 120 in 40 s (types 0x15, 0x1A, 0x13, 0x0F). The host received some back.
+  - On the joiner, *target nearest enemy* (E) marks a target off-screen, and Tab cycles brackets onto a mech.
+
+**Combat test (same day, frag limit 1):**
+- **Weapon fire crosses the network, one for one.** Each shot sends one `NetDPSendCreDO` (create a projectile on the other machines). In claude-mp26, each side sent 100 shots and the other side received exactly 100 type-4 messages; in mp28, 140 sent and 140 received.
+- **Each player sees the other.**
+  - The joiner's HUD puts a red enemy bracket on the host with a live range readout (1019 m).
+  - Off-screen, a yellow arrow points the way.
+  - The host's lobby lists "Joiner" by name. So the empty name in pcrecomp's `node 2 joined ()` log line is only pcrecomp's label, not the game's.
+- **No hit landed yet:**
+  - The script turns, drives and fires blind. Spawn points and facings differ between runs, so the shots went into terrain and no `NetDPSendDamage` or kill message was sent. In mp28, the joiner drove into a hillside.
+  - Proving damage, a kill and the score screen needs aiming that follows the screen: a person, or a driver that steers by the HUD's target arrow.
+
+**Aiming driver (`script_probe.py` action `aim <seconds>`, runs claude-mp29–mp34):**
+- **How it works:** it reads the newest present shot about every 0.4 s and finds the enemy bracket by its shape. The shape test is two equal red verticals with inward serifs and a hollow middle. Pure-red base textures and explosions fooled a colour-only test.
+- **What it does:** it turns toward the bracket, or toward the edge arrow when the target is off-screen. Once centred, it holds the throttle and fires. A tap of + does nothing, because the game reads held keys each frame. When the view stops changing it turns aside and walks clear. Each decision is logged to `<side>/aim.jsonl`.
+- **What it proved on Last Defense:**
+  - The joiner locks the host (projectile target `24E1` = the host's mech) and closes from 1311 m to about 750–840 m.
+  - At that range it is held up by terrain between the spawn points, and the turn-aside step doesn't get it past.
+  - Impacts land at the bracket. The only `NetDPSendDamage` (sent by the host, object `2584`/`2586`, 298 points) were for a structure, not the host's mech.
+- **RedHot Bottleneck:** the mechs end up close enough to see each other, but "target nearest enemy" (E) never selects the other player there. On Last Defense the host's E never selected the joiner either; only the joiner's did. Worth checking by hand: E may only pick enemies within radar range, or by team.
+- **Still unproven:** player damage, a kill and the score screen. A two-person playtest settles them in minutes.
+
+**Still to check:**
+- Seeing the other player's mech move on screen, firing and damage, and the score screen at the end.
+- Co-op.
+- Two real PCs on a LAN, and over a virtual LAN (Tailscale/ZeroTier).
+- More than 2 players.
+- Join timing: the joiner's script spends 1 s of every 4 s scanning for sessions. A click on the list only joined when it landed outside a scan, so measure whether players can lose clicks this way.
+
+Tools for this: `tools/net_duo.py`, plus `tools/script_probe.py` (each copy is matched to its own window; `dclick`; `ran_to_end` in the summary). `GNOME_NETTRACE=1` logs every call the script makes to NETGN's `DP*` exports, with a 2-second summary of `DPSendMsg`/`DPReceiveMsg` traffic. `PCRECOMP_DPLOG=1` now writes unbuffered.
+
+## Modern options, all free
+
+| Option | What the player does | Works through home routers? | Cost | Effort |
+|---|---|---|---|---|
+| **A. LAN / direct IP** (have it) | Join by LAN broadcast, or type the host's IP | LAN yes. Internet only if the host forwards port 47700 | Free | Already built; needs testing |
+| **B. Automatic port opening (UPnP)** | Nothing: the host's router is asked to open 47700 | Most home routers; not CGNAT, not routers with UPnP off | Free (miniupnpc, BSD licence) | Small |
+| **C. Virtual LAN app** (Tailscale, ZeroTier, Radmin VPN) | Both install the app and join a network, then use LAN or IP join | Almost always: those apps punch through NAT and relay when they can't | Free personal plans ([Tailscale](https://tailscale.com/pricing?plan=personal): 6 users, non-commercial; [ZeroTier](https://www.zerotier.com/pricing.md): 10 devices) | None: documentation only |
+| **D. Built-in invite codes** (OpenTTD style) | The host clicks Host and gets a code like `GN-7QX4`; friends type it in | Direct hole-punching covers roughly 70–90% of pairs; a relay covers the rest | Free within free tiers (details below) | Medium to large |
+| **E. Embedded ZeroTier** (DevilutionX style) | Nothing: the game joins a ZeroTier network by itself | Yes: ZeroTier's own public infrastructure relays | Free to use, **but** see the licence notes | Large |
+| **F. Epic Online Services P2P** | Nothing visible | Yes: free Epic relays | Free, but needs an Epic developer account and a closed-source SDK | Large |
+| **G. Steam networking** | Needs Steam | Yes | **Steam Direct fee per app**, and we can't put the game on Steam anyway | Ruled out |
+
+### How others do it
+
+- **DevilutionX** (Diablo source port): three modes, *ZeroTier*, *TCP client/server* (forward TCP 6112) and offline.
+  - In ZeroTier mode "no external configuration … should be necessary". Games are found by multicast over the ZeroTier network, and are "not hosted on any server" ([wiki](https://github-wiki-see.page/m/diasurgical/devilutionX/wiki/Multiplayer); code in [Source/dvlnet](https://github.com/diasurgical/DevilutionX/tree/master/Source/dvlnet)).
+- **sm64coopdx**: *CoopNet* (public and private lobbies on a server the team runs) or *Direct Connection* ("forward a port in your router or use Hamachi", UDP 7777) ([wiki](https://github.com/coop-deluxe/sm64coopdx/wiki/Hosting-and-joining)).
+  - CoopNet only exists because someone pays for and maintains that server. Our constraint rules that out unless it runs on a free tier.
+- **OpenTTD**: invite codes through a *Game Coordinator*. It tries a direct connection, then STUN hole-punching both ways, then falls back to a TURN relay ([docs](https://github.com/OpenTTD/OpenTTD/blob/60e1362477a4644e8a910397d26921a23487e11d/docs/game_coordinator.md)).
+  - The coordinator is open source (GPL-2.0, [repo](https://github.com/OpenTTD/game-coordinator)). This is the best model for option D.
+- **N64 static recompilations** (Zelda64Recomp and similar): I found no online multiplayer in any of them. Only local split-screen, e.g. the Excitebike 64 recomp. G-Nome's recomp sibling, X-Wing vs. TIE Fighter, is where `dplay32` came from, so we're on the same path as the most advanced PC recomps.
+
+### Free-tier facts behind option D
+
+- **STUN** (finding your public address): free and unlimited at `stun.cloudflare.com` ([Cloudflare](https://developers.cloudflare.com/realtime/turn/faq/)); Google's public STUN servers are free too.
+- **Lobby / invite-code server**: Cloudflare Workers with Durable Objects is on the free plan: 100,000 requests a day, failing (not billing) when exceeded ([limits](https://developers.cloudflare.com/durable-objects/platform/pricing)). A lobby only exchanges a few messages per game, so this is far more than enough.
+- **Relay for the 10–30% who can't punch through** (strict or carrier-grade NAT), by preference:
+  1. **The host relays.** `dplay32` is already a star, so only the host needs to be reachable. If the host has UPnP (B) or punches through to each joiner, nobody else needs a relay. Free.
+  2. **A small self-hosted relay** on Oracle Cloud's Always Free tier: Arm VM plus 10 TB a month of free outbound traffic ([Oracle](https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm)). At about 1 KB/s per player, that is millions of player-hours.
+     - Caveat: signing up needs a card for verification, even though nothing is charged.
+  3. Cloudflare's TURN service: the free 1,000 GB/month is shared with their SFU. Outside that, TURN is $0.05/GB ([pricing](https://developers.cloudflare.com/realtime/sfu/pricing)). Usable, but it needs a billing account, so it's the least "free" of the three.
+
+### Why not embed ZeroTier (E) right away
+
+- libzt is under the **Business Source License 1.1**: free for non-commercial use, not OSI open source ([LICENSE](https://www.github.com/zerotier/libzt/blob/main/LICENSE.txt)). Its change date to Apache 2.0 varies by release.
+- ZeroTier moved its core to MPL-2.0 in 1.16.0 (Aug 2025) ([changelog](https://docs.zerotier.com/changelog/2025/08/21/zt1-v1.16.0)), but it's unclear whether libzt is covered.
+- G-Nome's repository is MIT, so shipping a BSL dependency would need care. It also pulls a userspace TCP/IP stack into the game.
+- It stays a fallback if D proves too much work.
+
+## Recommendation
+
+Do it in stages. Each stage is useful by itself and costs nothing:
+
+1. **Prove the multiplayer that's already there** (no new code):
+   - Two G-Nome instances on one PC over loopback, then two PCs on a LAN.
+   - Host, join, chat, launch a deathmatch and a co-op game, play to the end and look at the score screen.
+   - Then the same through Tailscale or ZeroTier between two homes. That immediately gives streamers a working (if manual) way to play.
+   - Fix whatever breaks: player IDs, timing, the game's own assumptions about DirectPlay messages.
+2. **Replace "MPath MPlayer" in the provider list** with **"Online (invite code)"**.
+   - Until stage 4 lands, hide it entirely so nobody clicks into a dead `Mpn.dll`.
+   - Remove the IPX, modem and serial wording from the game's own help where we can.
+3. **UPnP + direct IP**:
+   - The host's router is asked to open port 47700 automatically, and the Companion shows the host's public IP to copy.
+   - The Companion launcher gets a **Multiplayer** section: player name, Host/Join, an address box, and a "test my connection" button.
+4. **Invite codes**:
+   - A tiny open-source lobby on Cloudflare's free tier, plus STUN hole-punching in `dplay32`, with a UDP transport beside the TCP one. Host relays as the first fallback.
+   - Optional: a community relay on Oracle Always Free for the strict-NAT minority, if anyone volunteers to run it.
+5. Later, optional: a public game list on the same lobby server.
+
+Stages 1–3 can be done entirely in this repository. Stage 4 touches `dplay32`, which lives in the pinned pcrecomp checkout (owner rule: keep it unchanged). Changes there should go upstream to pcrecomp as a pull request, or into a G-Nome-side transport, whichever the owner prefers. Other pcrecomp games (X-Wing vs. TIE Fighter, Galactic Battlegrounds) would benefit from the upstream route as well.

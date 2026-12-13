@@ -14,6 +14,8 @@ does not shift input into the wrong screen):
     1 activate            WM_ACTIVATEAPP + WM_ACTIVATE (sent automatically at 1, 4 and 8 s)
     9 shot menu           the game's composited 640x480 frame -> <output>/run/shot-<n>.bmp, n in order
     60 end                stop (otherwise the session ends 5 s after the last step)
+    70 aim 90             in play: for 90 s, steer by the HUD and fire (see aim_step; needs
+                          PRESENT_SHOT with a short PRESENT_SHOT_EVERY_MS, as net_duo sets)
 
 Writes <output>/steps.json with what was sent when, and <output>/shots/<n>-<name>.png.
 Environment is passed through (GNOME_GPU3D, PRESENT_SHOT..., GNOME_USER_DATA defaults to
@@ -97,6 +99,56 @@ def tree(root):
     return found
 
 
+def latest_view(frames):
+    """The newest present shot as a 640x480 RGB array in game coordinates, or None."""
+    import numpy as np
+    shots = sorted(frames.glob('*.bmp'), key=lambda f: f.stat().st_mtime)
+    for shot in reversed(shots[-2:]):   # the newest may still be being written
+        try:
+            im = Image.open(shot); im.load()
+        except Exception:
+            continue
+        w, h = im.size; sc = min(w / 640, h / 480); x, y = (w - 640 * sc) / 2, (h - 480 * sc) / 2
+        im = im.convert('RGB').crop((round(x), round(y), round(x + 640 * sc), round(y + 480 * sc))).resize((640, 480), Image.NEAREST)
+        return shot.name, np.asarray(im).astype(int)
+    return None
+
+
+def read_hud(px):
+    """What the cockpit HUD says about the target: the red enemy bracket's centre x (its two
+    tallest red columns are the [ ] sides; the range text beside it is shorter), and the yellow
+    off-screen arrow at either edge of the windshield."""
+    import numpy as np
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    red = (r > 200) & (g < 25) & (b < 12)       # the bracket's pure red; red textures (roofs) carry green
+    red[:75] = False; red[300:] = False        # windshield only: not the weapon lights above it
+    # The target bracket is [ ]: two red verticals of the same height, each with a short serif
+    # turning inward at the top and bottom. Pure red also appears in textures (the Union base),
+    # so require that shape, not just the colour.
+    runs = []
+    for x in np.nonzero(red.sum(axis=0) >= 5)[0]:
+        col = red[:, x]; y = 0
+        while y < 480:
+            if col[y]:
+                top = y
+                while y < 480 and col[y]: y += 1
+                if y - top >= 5: runs.append((int(x), top, y - 1))
+            y += 1
+    def serif(x, top, bottom, step):
+        xs = [x + step * d for d in (1, 2)]
+        return all(0 <= v < 640 and (red[top, v] or red[top + 1, v]) and (red[bottom, v] or red[bottom - 1, v]) for v in xs)
+    bracket, best = None, 0
+    for x1, t1, b1 in runs:
+        if not serif(x1, t1, b1, 1): continue
+        for x2, t2, b2 in runs:
+            if 6 <= x2 - x1 <= 160 and abs(t1 - t2) <= 2 and abs(b1 - b2) <= 2 and serif(x2, t2, b2, -1) and b1 - t1 > best \
+                    and red[t1 + 2:b1 - 1, x1 + 3:x2 - 2].mean() < 0.15:   # hollow, not an explosion
+                bracket, best = (x1 + x2) / 2, b1 - t1
+    yellow = (r > 200) & (g > 190) & (b < 80)
+    left = int(yellow[150:300, 0:40].sum()); right = int(yellow[150:300, 600:640].sum())
+    return bracket, left, right
+
+
 def parse(text):
     steps = []
     for raw in text.replace('\n', ';').split(';'):
@@ -164,6 +216,49 @@ def main():
                     post(0x200, 0, lp); post(0x201, 1, lp); time.sleep(0.05); post(0x202, 0, lp)
                     if action == 'dclick':   # as Windows sends one: down, up, WM_LBUTTONDBLCLK, up
                         time.sleep(0.05); post(0x203, 1, lp); time.sleep(0.05); post(0x202, 0, lp)
+                elif action == 'aim':
+                    # Closed loop: turn toward the enemy bracket (or the edge arrow), full throttle
+                    # once facing it, and fire weapon 1 (weapon 2 now and then) while it is centred.
+                    frames = Path(os.environ['PRESENT_SHOT']).parent
+                    stop = time.monotonic() + float(arg or 60); seen = None; throttle = False; last_e = 0; searches = 0; last_plus = 0; history = []; unstuck = 0
+                    with (output / 'aim.jsonl').open('a') as trace:
+                        while time.monotonic() < stop and proc.poll() is None:
+                            view = latest_view(frames)
+                            if not view or view[0] == seen: time.sleep(0.05); continue
+                            seen = view[0]; bracket, left, right = read_hud(view[1]); move = ''
+                            # Stuck on terrain (the view hardly changes while advancing): turn aside, walk clear.
+                            now = time.monotonic(); history.append((now, view[1][90:290:4, 40:600:4]))
+                            while history and now - history[0][0] > 4: history.pop(0)
+                            if throttle and len(history) > 4 and now - history[0][0] > 3.5 and abs(history[-1][1] - history[0][1]).mean() < 6:
+                                side = vk('right' if unstuck % 2 == 0 else 'left'); unstuck += 1
+                                key(side, True); time.sleep(0.9); key(side, False)
+                                key(vk('plus'), True); time.sleep(3.0); key(vk('plus'), False)
+                                time.sleep(2.0); history.clear(); move = 'unstick'
+                                trace.write(json.dumps(dict(at=round(time.monotonic() - start, 2), frame=seen, move=move)) + '\n'); continue
+                            if bracket is not None:
+                                off = bracket - 320
+                                if abs(off) > 18:
+                                    turn = vk('left' if off < 0 else 'right'); hold = min(0.6, 0.05 + abs(off) / 900)
+                                    key(turn, True); time.sleep(hold); key(turn, False); move = f'turn {"L" if off < 0 else "R"} {hold:.2f}'
+                                else:
+                                    # Close in: weapons fall short at long range. The game reads throttle from a
+                                    # held key each frame, so a tap does nothing; hold + (2 s first, then 0.6 s).
+                                    if time.monotonic() - last_plus > 3:
+                                        key(vk('plus'), True); time.sleep(0.6 if throttle else 2.0); key(vk('plus'), False)
+                                        throttle = True; last_plus = time.monotonic()
+                                    k = '2' if int(time.monotonic()) % 7 == 0 else '1'
+                                    key(vk(k), True); time.sleep(0.08); key(vk(k), False); move = f'fire {k}'
+                            elif left or right:
+                                turn = vk('left' if left >= right else 'right')
+                                key(turn, True); time.sleep(0.35); key(turn, False); move = 'arrow ' + ('L' if left >= right else 'R')
+                            else:
+                                if time.monotonic() - last_e > 2:
+                                    key(vk('e'), True); time.sleep(0.08); key(vk('e'), False); last_e = time.monotonic()
+                                searches += 1
+                                if searches % 15 == 0:   # nothing in range: walk on, so the enemy comes within targeting range
+                                    key(vk('plus'), True); time.sleep(0.8); key(vk('plus'), False)
+                                key(vk('left'), True); time.sleep(0.25); key(vk('left'), False); move = 'search'
+                            trace.write(json.dumps(dict(at=round(time.monotonic() - start, 2), frame=seen, bracket=bracket, left=left, right=right, move=move)) + '\n')
                 elif action == 'shot':
                     shots.append(arg or str(len(shots))); post(0x8048, len(shots), 0)
                 else:

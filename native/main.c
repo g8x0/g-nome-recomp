@@ -59,7 +59,128 @@ void gnome_end_camera(void);
 void gnome_begin_camera(void);
 void gnome_sprite_paint_rect(void);
 void gnome_rw_palette(void);
-recomp_func_t recomp_lookup_manual(uint32_t va) { return gnome_graphics_lookup(va); }
+/* GNOME_NETTRACE=1: one line per call the game's script makes into NETGN.R32's DirectPlay
+   exports (DPInit, DPEnumSessions, DPJoinSession...), with four argument slots and the result.
+   Diagnostic only: per-frame messaging exports (DPSendMsg, DPReceiveMsg, NetDPSend*) are left
+   out. Built 2026-12-12 to see why joining a hosted game never reaches DirectPlay's Open. */
+void sub_102043CC(void);
+void sub_102022ED(void);
+void sub_10203052(void);
+void sub_10203269(void);
+void sub_10202E79(void);
+void sub_102029CB(void);
+void sub_1020351A(void);
+void sub_10202BB4(void);
+void sub_10202BE6(void);
+void sub_102030F9(void);
+void sub_10202359(void);
+void sub_10202AC2(void);
+void sub_102072DF(void);
+void sub_102036DE(void);
+void sub_102035CB(void);
+void sub_10203636(void);
+void sub_10202458(void);
+void sub_1020265B(void);
+void sub_102027E7(void);
+void sub_102028EA(void);
+void sub_10202214(void);
+void sub_10202CC7(void);
+void sub_102037C2(void);
+void sub_1020441E(void);
+void sub_102058B9(void);
+void sub_10207400(void);
+#define NT(va, name) static void nt_##va(void) { uint32_t a0 = MEM32(g_esp + 4), a1 = MEM32(g_esp + 8), a2 = MEM32(g_esp + 12), a3 = MEM32(g_esp + 16); \
+    DWORD t0 = GetTickCount(); sub_##va(); fprintf(stderr, "[nettrace] %lu+%lums %s(%08X, %08X, %08X, %08X) -> %08X\n", t0, GetTickCount() - t0, name, a0, a1, a2, a3, g_eax); }
+NT(102043CC, "DPBufToStr")
+NT(102022ED, "DPCheckForConnect")
+NT(10203052, "DPClose")
+NT(10203269, "DPCreatePlayer")
+NT(10202E79, "DPCreateSession")
+NT(102029CB, "DPDeInit")
+NT(1020351A, "DPDestroyPlayer")
+NT(10202BB4, "DPEnableNewPlayers")
+NT(10202BE6, "DPEnumInSession")
+NT(102030F9, "DPEnumPlayers")
+NT(10202359, "DPEnumProviders")
+NT(10202AC2, "DPEnumSessions")
+NT(102072DF, "DPGetIndex")
+NT(102036DE, "DPGetMaxBufLen")
+NT(102035CB, "DPGetNumPlayers")
+NT(10203636, "DPGetPlayerInfo")
+NT(10202458, "DPInit")
+NT(1020265B, "DPInitINetAddress")
+NT(102027E7, "DPInitPhoneAddress")
+NT(102028EA, "DPInitSerialAddress")
+NT(10202214, "DPIsValidVersion")
+NT(10202CC7, "DPJoinSession")
+NT(102037C2, "DPPlayerIsHost")
+NT(1020441E, "DPStrToBuf")
+NT(102058B9, "NetDPListen")
+NT(10207400, "NetDPLostConnect")
+/* Messages in play are too many for one line each: count DPSendMsg / DPReceiveMsg calls and the
+   ones that returned non-zero (sent, or a message received), one summary line every 2 s. */
+void sub_1020392F(void); void sub_10203D1F(void);
+void sub_102061E5(void);
+void sub_10206E0A(void);
+void sub_10206EE8(void);
+void sub_1020735A(void);
+void sub_10205E20(void);
+void sub_10205B27(void);
+NT(102061E5, "NetDPSendDamage")
+NT(10206E0A, "NetDPSendDestObj")
+NT(10206EE8, "NetDPSendPleaseKill")
+NT(1020735A, "NetDPGetKiller")
+NT(10205E20, "NetDPSendEject")
+NT(10205B27, "NetDPSendCreDO")
+static unsigned nt_send, nt_send_ok, nt_recv, nt_recv_ok; static DWORD nt_last;
+static void nt_traffic(void) {
+    DWORD now = GetTickCount(); if (!nt_last) nt_last = now;
+    if (now - nt_last >= 2000) { fprintf(stderr, "[nettraffic] %lu send %u (non-zero %u) receive %u (non-zero %u)\n", now, nt_send, nt_send_ok, nt_recv, nt_recv_ok); nt_send = nt_send_ok = nt_recv = nt_recv_ok = 0; nt_last = now; }
+}
+static void nt_1020392F(void) { sub_1020392F(); nt_send++; nt_send_ok += g_eax != 0; nt_traffic(); }
+static void nt_10203D1F(void) { sub_10203D1F(); nt_recv++; nt_recv_ok += g_eax != 0; nt_traffic(); }
+static recomp_func_t nettrace_lookup(uint32_t va) {
+    static int on = -1; if (on < 0) on = getenv("GNOME_NETTRACE") != NULL;
+    if (!on) return NULL;
+    switch (va) {
+    case 0x102043CCu: return nt_102043CC;
+    case 0x102022EDu: return nt_102022ED;
+    case 0x10203052u: return nt_10203052;
+    case 0x10203269u: return nt_10203269;
+    case 0x10202E79u: return nt_10202E79;
+    case 0x102029CBu: return nt_102029CB;
+    case 0x1020351Au: return nt_1020351A;
+    case 0x10202BB4u: return nt_10202BB4;
+    case 0x10202BE6u: return nt_10202BE6;
+    case 0x102030F9u: return nt_102030F9;
+    case 0x10202359u: return nt_10202359;
+    case 0x10202AC2u: return nt_10202AC2;
+    case 0x102072DFu: return nt_102072DF;
+    case 0x102036DEu: return nt_102036DE;
+    case 0x102035CBu: return nt_102035CB;
+    case 0x10203636u: return nt_10203636;
+    case 0x10202458u: return nt_10202458;
+    case 0x1020265Bu: return nt_1020265B;
+    case 0x102027E7u: return nt_102027E7;
+    case 0x102028EAu: return nt_102028EA;
+    case 0x10202214u: return nt_10202214;
+    case 0x10202CC7u: return nt_10202CC7;
+    case 0x102037C2u: return nt_102037C2;
+    case 0x1020441Eu: return nt_1020441E;
+    case 0x102058B9u: return nt_102058B9;
+    case 0x10207400u: return nt_10207400;
+    case 0x102061E5u: return nt_102061E5;
+    case 0x10206E0Au: return nt_10206E0A;
+    case 0x10206EE8u: return nt_10206EE8;
+    case 0x1020735Au: return nt_1020735A;
+    case 0x10205E20u: return nt_10205E20;
+    case 0x10205B27u: return nt_10205B27;
+    case 0x1020392Fu: return nt_1020392F;
+    case 0x10203D1Fu: return nt_10203D1F;
+    default: return NULL;
+    }
+}
+recomp_func_t recomp_lookup_manual(uint32_t va) { recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va); }
 /* recomp_types.h's recomp_is_import: an indirect call to anything outside the
    guest images (a Windows function, a host redirect, a native32 shim) is an
    import. Telling the resolver so sends it straight to recomp_lookup_import
@@ -76,9 +197,35 @@ static void dp_enumerate(void) {
     g_eax = dplay32_enumerate((void *)(uintptr_t)ARG(0), (void *)(uintptr_t)ARG(1));
     g_esp += 12;
 }
+/* IDirectPlayLobby::EnumAddressTypes, which the pinned dplay32 leaves unsupported. NETGN asks
+   it which address the chosen provider needs (its callback maps DPAID_INet to 1, a phone number
+   to 2, a COM port to 3) and, given DPERR_UNSUPPORTED, crashes on the Network screen as soon as
+   "Internet TCP/IP Connection For DirectPlay" is picked (traced 2026-12-12). dplay32's only
+   provider is TCP/IP, so the answer is always the internet address. Patched into the lobby's
+   table from here so .tools/pcrecomp stays unchanged; the same method belongs upstream. */
+static const GUID kDPAID_INet = { 0xc4a54da0, 0xe0af, 0x11cf, { 0x9c, 0x4e, 0x00, 0xa0, 0xc9, 0x05, 0x42, 0x5e } };
+typedef BOOL (WINAPI *address_type_cb)(const GUID *type, void *context, DWORD flags);
+static HRESULT WINAPI gn_enum_address_types(void *self, void *cb, const GUID *sp, void *context, DWORD flags) {
+    (void)self; (void)sp; (void)flags;
+    if (!cb) return 0x80070057; /* DPERR_INVALIDPARAMS */
+    ((address_type_cb)cb)(&kDPAID_INet, context, 0);
+    return 0;
+}
 static void dp_lobby(void) {
-    g_eax = dplay32_lobby_create((void **)(uintptr_t)ARG(1));
-    g_esp += 28;
+    void **out = (void **)(uintptr_t)ARG(1);
+    g_eax = dplay32_lobby_create(out);
+    if (g_eax == 0 && out && *out) {
+        void **table = *(void ***)*out;
+        DWORD old;
+        if (table[6] != (void *)gn_enum_address_types && VirtualProtect(&table[6], sizeof(void *), PAGE_READWRITE, &old)) {
+            table[6] = (void *)gn_enum_address_types;
+            VirtualProtect(&table[6], sizeof(void *), old, &old);
+        }
+    }
+    /* DirectPlayLobbyCreateA(lpGUIDDSP, lplpDPL, lpUnk, lpData, dwDataSize): five stdcall
+       arguments and the return address. This popped 28 until 2026-12-12; NETGN's frame hid the
+       extra 4 bytes until its saved registers came back wrong and Rtlib32 crashed on return. */
+    g_esp += 24;
 }
 static native32_shim_t host_shims[] = {
     {"DirectDrawCreate", gnome_ddraw_create, 0},
@@ -86,9 +233,20 @@ static native32_shim_t host_shims[] = {
     {"DPLAYX.dll#2", dp_enumerate, 0},
     {"DPLAYX.dll#4", dp_lobby, 0},
 };
+/* G-NOME.EXE's WinMain starts with FindWindowA("VIEW_CLASS", NULL): if a G-Nome window already
+   exists it activates that one and quits. Two players on one PC (a local multiplayer test) need
+   both copies, so GNOME_MULTI_INSTANCE=1 makes the game's own lookup of its window class miss.
+   Every other FindWindowA, and the default behaviour, are unchanged. */
+static HWND WINAPI gn_find_window(const char *cls, const char *title) {
+    if (cls && !IS_INTRESOURCE(cls) && !lstrcmpiA(cls, "VIEW_CLASS")) return NULL;
+    return FindWindowA(cls, title);
+}
 static DWORD WINAPI run_game(void *unused) {
     (void)unused;
     timeBeginPeriod(1);
+    /* dplay32's call log (PCRECOMP_DPLOG=1) goes to stdout; unbuffered, so the last calls
+       before an exit or crash reach the log. */
+    if(getenv("PCRECOMP_DPLOG"))setvbuf(stdout,NULL,_IONBF,0);
     if(getenv("GNOME_DIAGNOSTIC_SYNC_GDI"))GdiSetBatchLimit(1);
     if (!native32_attach_imports(0x00400000)) return 3;
     native32_call_guest(0x00401290, 0, NULL);
@@ -143,6 +301,7 @@ int main(int argc, char **argv) {
     gnome_audio_init(game);
     AddVectoredExceptionHandler(0,fault_report);
     if(diagnostic_system_ddraw)gnome_diagnostic_graphics(evidence);else gnome_graphics_init(evidence);
+    if(getenv("GNOME_MULTI_INSTANCE"))native32_redirect("FindWindowA",(void*)gn_find_window);
     native32_set_command_line("G-NOME.EXE");
     native32_palette_device();
     if (!native32_modules_map(maps, game, modules, sizeof modules / sizeof modules[0])) return 3;
