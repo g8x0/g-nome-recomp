@@ -22,14 +22,16 @@ internal static class Program
                 Console.WriteLine(JsonSerializer.Serialize(stamp));Console.WriteLine("library: "+DiscLibrary.Ensure());return 0;}
             if(setupFrom>=0)return 2;
             if(args.Contains("--update-test"))return Updater.Test(new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)));   /* tests: GNOME_UPDATE_FEED, no dialogs */
+            var fetchArt=Array.IndexOf(args,"--fetch-art");   /* tests: the key art from a disc without dialogs */
+            if(fetchArt>=0&&fetchArt+1<args.Length){var failed=FirstRun.FetchArt(args[fetchArt+1]);Console.WriteLine(failed??"key art: "+DiscLibrary.Ensure());return failed is null?0:3;}
             var scans=Array.IndexOf(args,"--add-scans");   /* tests: the Add the manual scans tool without dialogs */
             if(scans>=0&&scans+1<args.Length){Console.WriteLine("pages: "+DiscLibrary.ImportScans(args[scans+1],null));return 0;}
             if (!args.Contains("--no-launcher")) {
                 /* The welcome notice and disc setup open windows, which must not happen in the launcher's process before it starts
                    (WinForms refuses SetCompatibleTextRenderingDefault after any window): run them as a quick step of their own. */
-                if (args.Contains("--first-run")) { Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); ReleaseInfo.ShowOnce(); FirstRun.SetUpIfNeeded(); return 0; }
+                if (args.Contains("--first-run")) { Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); ReleaseInfo.ShowOnce(); FirstRun.SetUpIfNeeded(); FirstRun.ArtIfMissing(null, false); return 0; }
                 Updater.CleanUp();   /* first: the welcome notice and disc setup below wait for the player */
-                if (args.Length == 0 && (ReleaseInfo.NoticeDue() || FirstRun.Needed()) && Environment.ProcessPath is string self)
+                if (args.Length == 0 && (ReleaseInfo.NoticeDue() || FirstRun.Needed() || FirstRun.ArtMissing()) && Environment.ProcessPath is string self)
                     System.Diagnostics.Process.Start(self, "--first-run")?.WaitForExit();
                 if (args.Length == 0) Updater.OfferAtStart();
                 /* The launcher's windows don't set an icon: give each one G-Nome's as it appears. */
