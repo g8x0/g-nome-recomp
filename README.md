@@ -139,7 +139,7 @@ For developers. You need Windows, an image of your own CD in `G-Nome Disc Dump/`
 1. **Recompile.** pcrecomp disassembles each original 32-bit module and lifts every function to C. The C runs on pcrecomp's runtime, which provides the Windows and DirectX pieces the game uses, DirectPlay included.
 2. **Keep the game's brain.** The 7th Level script engine, mission scripts and data are the originals, running as they did in 1997.
 3. **Modern output.** Frames go through Direct3D 11. In Hardware 3D mode, RenderWare's polygons are sent to the GPU instead of the software rasteriser. HUD, cockpit and game logic stay exactly the same.
-4. **Small G-Nome-side fixes** live in `native/`. Fixes to the toolkit itself go upstream to pcrecomp, for example [sp00nznet/pcrecomp#272](https://github.com/sp00nznet/pcrecomp/pull/272) for multiplayer.
+4. **Small G-Nome-side fixes** live in `native/`. Fixes to the toolkit itself go upstream to pcrecomp, for example [sp00nznet/pcrecomp#272](https://github.com/sp00nznet/pcrecomp/pull/272) for multiplayer (merged).
 
 Developers: start with [HANDOFF.md](HANDOFF.md) for the current state, exact toolkit revisions and how to reproduce every test. [VALIDATION.md](VALIDATION.md) has the test log, and [HARDWARE_PREVIEW.md](HARDWARE_PREVIEW.md) covers the GPU renderer.
 
