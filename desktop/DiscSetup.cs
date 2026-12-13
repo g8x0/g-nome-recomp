@@ -91,6 +91,13 @@ internal static class DiscSetup
             }
             tracks++;
         }
+        try   /* the installer's key art, for the launcher (DiscLibrary); optional */
+        {
+            var extras = Directory.CreateDirectory(Path.Combine(partial, "Extras")).FullName;
+            using var art = new FileStream(Path.Combine(extras, DiscLibrary.KeyArt), FileMode.Create, FileAccess.Write);
+            if (!source.TryCopyRootFile(DiscLibrary.KeyArt, art)) { art.Dispose(); File.Delete(Path.Combine(extras, DiscLibrary.KeyArt)); }
+        }
+        catch (IOException) { }
         progress?.Report(new("Preparing the game modules…", 0.96));
         foreach (var (name, module) in expected.Modules)
         {
@@ -205,6 +212,8 @@ internal interface IDiscSource : IDisposable
     /// <summary>File names in the disc's G-NOME folder.</summary>
     IReadOnlyCollection<string> GameFiles();
     void CopyGameFile(string name, Stream output);
+    /// <summary>A file in the disc's root folder, if this source has one by that name.</summary>
+    bool TryCopyRootFile(string name, Stream output);
     /// <summary>CD audio track numbers this source can supply.</summary>
     IReadOnlySet<int> AudioTracks();
     /// <summary>The track's 16-bit stereo 44.1 kHz PCM, without its pregap.</summary>
@@ -223,6 +232,7 @@ internal sealed class CueSource : IDiscSource
     private readonly List<Track> tracks = new();
     private readonly Dictionary<string, FileStream> files = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (long Lba, long Size)> gameFiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (long Lba, long Size)> rootFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Track data;
     public string Describe { get; }
 
@@ -297,7 +307,9 @@ internal sealed class CueSource : IDiscSource
         var pvd = Sector(16);
         if (pvd[0] != 1 || Encoding.ASCII.GetString(pvd, 1, 5) != "CD001") throw new InvalidDataException("The disc image has no readable file system.");
         var (rootLba, rootSize) = (BinaryPrimitives.ReadUInt32LittleEndian(pvd.AsSpan(156 + 2)), BinaryPrimitives.ReadUInt32LittleEndian(pvd.AsSpan(156 + 10)));
-        var game = Entries(rootLba, rootSize).FirstOrDefault(e => e.Directory && e.Name.Equals("G-NOME", StringComparison.OrdinalIgnoreCase));
+        var root = Entries(rootLba, rootSize).ToList();
+        foreach (var e in root.Where(e => !e.Directory)) rootFiles[e.Name] = (e.Lba, e.Size);
+        var game = root.FirstOrDefault(e => e.Directory && e.Name.Equals("G-NOME", StringComparison.OrdinalIgnoreCase));
         if (game.Name is null) throw new InvalidDataException("This disc has no G-NOME folder, so it isn't the G-Nome CD.");
         foreach (var e in Entries(game.Lba, game.Size).Where(e => !e.Directory)) gameFiles[e.Name] = (e.Lba, e.Size);
     }
@@ -323,9 +335,17 @@ internal sealed class CueSource : IDiscSource
 
     public IReadOnlyCollection<string> GameFiles() => gameFiles.Keys;
 
-    public void CopyGameFile(string name, Stream output)
+    public bool TryCopyRootFile(string name, Stream output)
     {
-        var (lba, size) = gameFiles[name];
+        if (!rootFiles.TryGetValue(name, out var file)) return false;
+        Copy(file.Lba, file.Size, output);
+        return true;
+    }
+
+    public void CopyGameFile(string name, Stream output) { var (lba, size) = gameFiles[name]; Copy(lba, size, output); }
+
+    private void Copy(long lba, long size, Stream output)
+    {
         for (long left = size, s = lba; left > 0; s++)
         {
             var chunk = (int)Math.Min(2048, left);
@@ -376,6 +396,16 @@ internal sealed class FolderSource : IDiscSource
     }
 
     public IReadOnlyCollection<string> GameFiles() => Directory.EnumerateFiles(game).Select(Path.GetFileName).OfType<string>().ToArray();
+
+    public bool TryCopyRootFile(string name, Stream output)
+    {
+        var parent = Path.GetDirectoryName(game);
+        var path = parent is null ? null : Path.Combine(parent, name);
+        if (path is null || !File.Exists(path)) return false;
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        input.CopyTo(output);
+        return true;
+    }
 
     public void CopyGameFile(string name, Stream output)
     {

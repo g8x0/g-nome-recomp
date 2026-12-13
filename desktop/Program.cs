@@ -19,8 +19,10 @@ internal static class Program
                 var expected=DiscSetup.Load(Path.Combine(installation.SetupFolder,"expected.json"));
                 using var source=CueSource.Open(args[setupFrom+1]);
                 var stamp=DiscSetup.Install(source,expected,Path.Combine(installation.SetupFolder,"host-shims.dll"),new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)),default);
-                Console.WriteLine(JsonSerializer.Serialize(stamp));return 0;}
+                Console.WriteLine(JsonSerializer.Serialize(stamp));Console.WriteLine("library: "+DiscLibrary.Ensure());return 0;}
             if(setupFrom>=0)return 2;
+            var scans=Array.IndexOf(args,"--add-scans");   /* tests: the Add the manual scans tool without dialogs */
+            if(scans>=0&&scans+1<args.Length){Console.WriteLine("pages: "+DiscLibrary.ImportScans(args[scans+1],null));return 0;}
             if (!args.Contains("--no-launcher")) {
                 /* The welcome notice and disc setup open windows, which must not happen in the launcher's process before it starts
                    (WinForms refuses SetCompatibleTextRenderingDefault after any window): run them as a quick step of their own. */
@@ -38,7 +40,7 @@ internal static class Program
         catch (Exception ex) {
             Directory.CreateDirectory(GameAdapter.UserRoot);
             File.AppendAllText(Path.Combine(GameAdapter.UserRoot, "desktop-error.log"), ex + Environment.NewLine);
-            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")) MessageBox.Show(ex.Message, "G-Nome could not start");
+            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")&&!args.Contains("--add-scans")) MessageBox.Show(ex.Message, "G-Nome could not start");
             return 1;
         }
     }

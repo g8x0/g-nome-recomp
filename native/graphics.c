@@ -223,7 +223,9 @@ static void indexed_surfaces(HDC destination){
     copy_mapping(index_dc,destination);copy_mapping(mask_dc,destination);
 }
 /* Anything drawn with fixed colours: those pixels no longer follow the palette. */
+static int fadetrace(void);
 static void fixed_colours(HDC destination,int x,int y,int w,int h){
+    if(fadetrace())fprintf(stderr,"[fade] t=%lu fixed %dx%d\n",GetTickCount(),w,h);
     if(!index_dc)return;indexed_surfaces(destination);PatBlt(mask_dc,x,y,w,h,BLACKNESS);
 }
 /* A palette DIB (DIB_PAL_COLORS: its colour table holds palette indices): draw the same call again,
@@ -231,6 +233,7 @@ static void fixed_colours(HDC destination,int x,int y,int w,int h){
 static void palette_indices(HDC destination,int x,int y,int w,int h,int sx,int sy,int sw,int sh,UINT start,UINT lines,const void *bits,const BITMAPINFO *info,int stretch){
     if(!bits||!info||info->bmiHeader.biBitCount!=8){fixed_colours(destination,x,y,w,h);return;}
     indexed_surfaces(destination);
+    if(fadetrace())fprintf(stderr,"[fade] t=%lu indexed %dx%d\n",GetTickCount(),w,h);
     struct{BITMAPINFOHEADER h;RGBQUAD c[256];}grey={info->bmiHeader};
     int used=info->bmiHeader.biClrUsed&&info->bmiHeader.biClrUsed<=256?(int)info->bmiHeader.biClrUsed:256;
     const WORD *table=(const WORD*)((const BYTE*)info+info->bmiHeader.biSize);
@@ -240,22 +243,52 @@ static void palette_indices(HDC destination,int x,int y,int w,int h,int sx,int s
     else{SetDIBitsToDevice(index_dc,x,y,w,h,sx,sy,start,lines,bits,(BITMAPINFO*)&grey,DIB_RGB_COLORS);PatBlt(mask_dc,x,y,w,h,WHITENESS);}
 }
 static void show_composition(HWND hwnd);
+static int fade_armed; /* the game just ran a palette fade (a burst of AnimatePalette steps): fade the next picture in */
+static int fadetrace(void){static int on=-1;if(on<0)on=getenv("GNOME_TRACE_FADE")&&atoi(getenv("GNOME_TRACE_FADE"));return on;}
 static BOOL WINAPI game_animate_palette(HPALETTE palette,UINT first,UINT count,const PALETTEENTRY *entries){
     BOOL result=AnimatePalette(palette,first,count,entries);
+    {static DWORD last;static unsigned run;DWORD now=GetTickCount();run=now-last<150?run+1:1;last=now;if(run>=16)fade_armed=1;}
     if(index_dc&&composite_pixels&&game_window&&!getenv("GNOME_DIAGNOSTIC_FROZEN_PALETTE")){
         PALETTEENTRY now[256]={0};UINT n=GetPaletteEntries(palette,0,256,now);uint32_t rgb[256];
         for(UINT i=0;i<256;i++)rgb[i]=i<n?((uint32_t)now[i].peRed<<16)|((uint32_t)now[i].peGreen<<8)|now[i].peBlue:0;
         GdiFlush();uint32_t *out=composite_pixels;unsigned changed=0;
         for(int i=0;i<640*480;i++)if(mask_pixels[i]){uint32_t c=rgb[index_pixels[i]];if((out[i]&0xFFFFFF)!=c){out[i]=c;changed++;}}
         if(changed)show_composition(game_window);
+        if(fadetrace())fprintf(stderr,"[fade] t=%lu animate first=%u count=%u changed=%u e128=%06X\n",GetTickCount(),first,count,changed,rgb[128]);
     }
     return result;
 }
 int gnome_graphics_flush(void);
 static void show_composition(HWND hwnd) {game_window=hwnd;composite_dirty=1;if(getenv("GNOME_DIAGNOSTIC_IMMEDIATE_PRESENT"))gnome_graphics_flush();}
+/* Menu fade-in. In 1997 each menu screen rose out of black over about 1.2 s (measured from footage of
+   the original on Windows 98: 7.4 s to 8.6 s). Here the game's palette steps all land in the same
+   few milliseconds, so the screen jumped from black to full colour. Instead of re-creating the old
+   palette timing, the fade is done when frames are shown: once the game has run a palette fade (a
+   burst of AnimatePalette steps), the next picture shown (outside 3D play) rises from black over
+   FADE_MS, as the original looked. Movies and hard cuts never run palette fades and are left alone.
+   GNOME_NO_FADE=1 turns it off. */
+#define FADE_MS 1200
+static DWORD fade_start;static uint32_t *fade_pixels;
+static int frame_black(const uint32_t *px){
+    unsigned lit=0;for(int i=0;i<640*480;i+=7){uint32_t c=px[i];if(((c>>16)&255)+((c>>8)&255)+(c&255)>24&&++lit>200)return 0;}
+    return 1;
+}
 int gnome_graphics_flush(void) {
-    if(!composite_dirty||!game_window)return 0;
-    composite_dirty=0;GdiFlush();show_bitmap(game_window,composite_pixels,640,480,32,640*4,NULL,1);
+    if(!game_window)return 0;
+    DWORD now=GetTickCount();int fading=fade_start&&now-fade_start<FADE_MS;
+    if(!composite_dirty&&!fading){if(fade_start){fade_start=0;composite_dirty=1;}else return 0;}
+    composite_dirty=0;GdiFlush();
+    static int off=-1;if(off<0)off=getenv("GNOME_NO_FADE")&&atoi(getenv("GNOME_NO_FADE"));
+    int black=frame_black(composite_pixels);
+    if(!off&&!black&&fade_armed&&MEM16(0x1013CF40)!=3){fade_armed=0;fade_start=now?now:1;fading=1;if(fadetrace())fprintf(stderr,"[fade] t=%lu start\n",now);}
+    if(fading&&MEM16(0x1013CF40)==3){fade_start=0;fading=0;}
+    if(fading){
+        if(!fade_pixels)fade_pixels=malloc(640*480*4);
+        unsigned k=(unsigned)((now-fade_start)*256u/FADE_MS);if(k>256)k=256;
+        for(int i=0;i<640*480;i++){uint32_t c=((const uint32_t*)composite_pixels)[i];
+            fade_pixels[i]=((((c&0xFF00FFu)*k)>>8)&0xFF00FFu)|((((c&0x00FF00u)*k)>>8)&0x00FF00u);}
+        show_bitmap(game_window,fade_pixels,640,480,32,640*4,NULL,1);
+    }else show_bitmap(game_window,composite_pixels,640,480,32,640*4,NULL,1);
     return 1;
 }
 void gnome_probe_capture(unsigned step) {

@@ -10,8 +10,9 @@ internal sealed record GameInstallation(string Runtime, string Data, string Maps
     private sealed record PayloadManifest(int Format, string Id, string Native, string Data, string Maps, PayloadFile[] Files, bool External = false);
     private static readonly Lazy<GameInstallation> Installation = new(Resolve);
     internal static GameInstallation Current => Installation.Value;
-    /// <summary>Manual and box scans: Library/ in the bundle, .local/assets/library in a checkout (tools/prepare_manual.py).</summary>
-    internal string Library => BundleId is null ? Path.Combine(WorkingDirectory, ".local", "assets", "library") : Path.Combine(WorkingDirectory, "Library");
+    /// <summary>Manual and box scans: Library/ in the bundle, .local/assets/library in a checkout (tools/prepare_manual.py);
+    /// for the public download, pages made from the player's own disc (DiscLibrary).</summary>
+    internal string Library => NeedsDisc ? DiscLibrary.Ensure() : BundleId is null ? Path.Combine(WorkingDirectory, ".local", "assets", "library") : Path.Combine(WorkingDirectory, "Library");
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     private static GameInstallation Resolve()

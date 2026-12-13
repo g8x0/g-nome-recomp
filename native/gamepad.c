@@ -20,6 +20,7 @@
  *   A  Space    B  Backspace (eject, where the mission allows it)
  *   X  Enter    Y  A key      D-pad F1-F4     Start  Pause    Back  Escape
  *
+ * Every button and trigger can be reassigned: GNOME_PAD_MAP (see read_map).
  * GNOME_GAMEPAD=0 turns it off. GNOME_GAMEPAD_INVERT=1 makes right-stick-up
  * aim down. GNOME_PAD_SIM="sec=field:value,..." (tests only) replaces the
  * controller with a scripted one: fields lx ly rx ry lt rt buttons(hex). */
@@ -85,11 +86,29 @@ static void read_pad(pad_state *p, int *ok) {
     xinput_state st;
     for (DWORD i = 0; i < 4; i++) if (get_state && get_state(i, &st) == 0) { *p = st.pad; *ok = 1; return; }
 }
+/* Button mapping. GNOME_PAD_MAP="a=space,rt=fire1,..." (the launcher's Controls page writes it)
+   assigns any digital control to any action; controls not named keep the default above. Triggers
+   count as pressed past a quarter of their travel. Sticks keep their analog layout. */
+enum { C_A, C_B, C_X, C_Y, C_START, C_BACK, C_UP, C_RIGHT, C_DOWN, C_LEFT, C_LB, C_RB, C_LT, C_RT, C_LS, C_RS, C_COUNT };
+static const char *control_names[C_COUNT] = { "a","b","x","y","start","back","up","right","down","left","lb","rb","lt","rt","ls","rs" };
+static int control_vk[C_COUNT] = { VK_SPACE, VK_BACK, VK_RETURN, 'A', VK_PAUSE, VK_ESCAPE, VK_F1, VK_F2, VK_F3, VK_F4, '4', '3', '2', '1', 0, 0 };
+static const struct { const char *name; int vk; } actions[] = {
+    {"none",0},{"fire1",'1'},{"fire2",'2'},{"fire3",'3'},{"fire4",'4'},{"space",VK_SPACE},{"enter",VK_RETURN},{"backspace",VK_BACK},
+    {"a",'A'},{"f1",VK_F1},{"f2",VK_F2},{"f3",VK_F3},{"f4",VK_F4},{"pause",VK_PAUSE},{"esc",VK_ESCAPE},
+    {"throttle-up",VK_ADD},{"throttle-down",VK_SUBTRACT},{"twist-left",VK_OEM_COMMA},{"twist-right",VK_OEM_PERIOD} };
+static void read_map(void) {
+    const char *m = getenv("GNOME_PAD_MAP"); if (!m) return;
+    char buf[1024]; strncpy(buf, m, sizeof buf - 1); buf[sizeof buf - 1] = 0;
+    for (char *item = strtok(buf, ","); item; item = strtok(NULL, ",")) {
+        char *eq = strchr(item, '='); if (!eq) continue; *eq = 0;
+        for (int c = 0; c < C_COUNT; c++) if (!_stricmp(item, control_names[c]))
+            for (unsigned k = 0; k < sizeof actions / sizeof actions[0]; k++) if (!_stricmp(eq + 1, actions[k].name)) control_vk[c] = actions[k].vk;
+    }
+    fprintf(stderr, "[gamepad] map:"); for (int c = 0; c < C_COUNT; c++) fprintf(stderr, " %s=%d", control_names[c], control_vk[c]); fputc('\n', stderr);
+}
 static DWORD WINAPI poll_thread(void *unused) {
     (void)unused;
-    static const struct { WORD bit; int vk; } buttons[] = {
-        {PAD_A, VK_SPACE}, {PAD_B, VK_BACK}, {PAD_X, VK_RETURN}, {PAD_Y, 'A'}, {PAD_START, VK_PAUSE}, {PAD_BACK, VK_ESCAPE},
-        {PAD_UP, VK_F1}, {PAD_RIGHT, VK_F2}, {PAD_DOWN, VK_F3}, {PAD_LEFT, VK_F4} };
+    static const WORD bits[C_COUNT] = { PAD_A, PAD_B, PAD_X, PAD_Y, PAD_START, PAD_BACK, PAD_UP, PAD_RIGHT, PAD_DOWN, PAD_LEFT, PAD_LB, PAD_RB, 0, 0, 0x40, 0x80 };
     int was_connected = 0; BYTE want[256];
     for (;;) {
         pad_state p; int ok; memset(&p, 0, sizeof p); read_pad(&p, &ok);
@@ -108,10 +127,10 @@ static DWORD WINAPI poll_thread(void *unused) {
         want[VK_UP]   = ry < 0 && pwm(ry, dead_r, now, 120);
         want[VK_OEM_COMMA]  = p.rx < 0 && pwm(p.rx, dead_r, now, 120);
         want[VK_OEM_PERIOD] = p.rx > 0 && pwm(p.rx, dead_r, now, 120);
-        want['1'] = p.rt > 64; want['2'] = p.lt > 64;
-        want['3'] = (p.buttons & PAD_RB) != 0; want['4'] = (p.buttons & PAD_LB) != 0;
-        for (unsigned i = 0; i < sizeof buttons / sizeof buttons[0]; i++)
-            if (p.buttons & buttons[i].bit) want[buttons[i].vk] = 1;
+        for (int c = 0; c < C_COUNT; c++) {
+            int down = c == C_LT ? p.lt > 64 : c == C_RT ? p.rt > 64 : (p.buttons & bits[c]) != 0;
+            if (down && control_vk[c]) want[control_vk[c]] = 1;
+        }
         for (int vk = 0; vk < 256; vk++)
             if (want[vk] != held[vk]) { if (want[vk]) pressed[vk] = 1; held[vk] = want[vk]; press(vk, want[vk]); }
         Sleep(8);
@@ -122,6 +141,7 @@ void gnome_gamepad_init(void) {
     const char *e = getenv("GNOME_GAMEPAD");
     if (e && atoi(e) == 0) return;
     invert = getenv("GNOME_GAMEPAD_INVERT") && atoi(getenv("GNOME_GAMEPAD_INVERT")) != 0;
+    read_map();
     started = GetTickCount();
     const char *s = getenv("GNOME_PAD_SIM");
     if (s && *s) {

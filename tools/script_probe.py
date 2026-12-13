@@ -12,6 +12,7 @@ does not shift input into the wrong screen):
     8 click 163 455       left click at game coordinates (640x480, letterboxed like the window)
     8 dclick 163 455      double click there
     1 activate            WM_ACTIVATEAPP + WM_ACTIVATE (sent automatically at 1, 4 and 8 s)
+    20 deactivate         WM_ACTIVATE/WM_ACTIVATEAPP off + WM_KILLFOCUS, as when the player clicks another window
     9 shot menu           the game's composited 640x480 frame -> <output>/run/shot-<n>.bmp, n in order
     60 end                stop (otherwise the session ends 5 s after the last step)
     70 aim 90             in play: for 90 s, steer by the HUD and fire (see aim_step; needs
@@ -202,6 +203,7 @@ def main():
                 index += 1
                 if action == 'end': break
                 if action == 'activate': post(0x1C, 1, 0); post(0x06, 1, 0)
+                elif action == 'deactivate': post(0x06, 0, 0); post(0x1C, 0, 0); post(0x08, 0, 0)  # WM_ACTIVATE off, WM_ACTIVATEAPP off, WM_KILLFOCUS
                 elif action == 'key': key(vk(arg), True); time.sleep(0.08); key(vk(arg), False)
                 elif action == 'down': key(vk(arg), True)
                 elif action == 'up': key(vk(arg), False)

@@ -30,14 +30,24 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
                 Choices: new[]{new ChoiceItem("sharp", "Sharp bilinear"), new ChoiceItem("smooth", "Smooth"),new ChoiceItem("nearest", "Original pixels"),new ChoiceItem("integer", "Integer scale"),new ChoiceItem("crt", "CRT")}),
             new("display.fullscreen", "Display", "Start fullscreen", OptionKind.Boolean, OptionValue.From(false), "F11 switches fullscreen during play."),
             new("input.gamepad", "Controls", "Gamepad", OptionKind.Boolean, OptionValue.From(true),
-                "Xbox-style controller. Left stick turns and sets throttle, right stick aims and twists the torso, RT/LT/RB/LB fire weapons 1-4, A is Space, B is Backspace, Start pauses."),
+                "Xbox-style controller. Left stick turns and sets throttle, right stick aims and twists the torso. Every button and trigger can be changed below."),
             new("input.gamepad-invert", "Controls", "Invert aim", OptionKind.Boolean, OptionValue.From(false),
                 "Pushing the right stick up aims down, like a flight stick."),
+            PadButton("rt", "Right trigger (RT)", "fire1"), PadButton("lt", "Left trigger (LT)", "fire2"),
+            PadButton("rb", "Right bumper (RB)", "fire3"), PadButton("lb", "Left bumper (LB)", "fire4"),
+            PadButton("a", "A button", "space"), PadButton("b", "B button", "backspace"),
+            PadButton("x", "X button", "enter"), PadButton("y", "Y button", "a"),
+            PadButton("start", "Start", "pause"), PadButton("back", "Back / View", "esc"),
+            PadButton("up", "D-pad up", "f1"), PadButton("right", "D-pad right", "f2"),
+            PadButton("down", "D-pad down", "f3"), PadButton("left", "D-pad left", "f4"),
+            PadButton("ls", "Left stick click", "none"), PadButton("rs", "Right stick click", "none"),
             new("diagnostics.recorder", "Diagnostics", "Playtest recorder", OptionKind.Boolean, OptionValue.From(false),
                 "Records inputs and memory hashes while you play. Ctrl+Shift+B marks a bug (screenshot and clip), Ctrl+Shift+N adds a note, Ctrl+Shift+M copies a report for the developer. Files go to Diagnostics in the GNome Data folder."),
             new("audio.mute", "Audio", "Mute all sound", OptionKind.Boolean, OptionValue.From(false), "Includes music, dialogue and movies."),
             new("audio.music-volume", "Audio", "Music volume", OptionKind.Integer, OptionValue.From(100), "Music level, separate from effects and dialogue.",Minimum:0,Maximum:100),
             new("display.vsync", "Display", "Vertical sync", OptionKind.Boolean, OptionValue.From(true), "Synchronize presentation to the display to reduce tearing."),
+            new("display.background-play", "Display", "Keep playing when you click away", OptionKind.Boolean, OptionValue.From(false),
+                "The game keeps running, with sound, when you click another window or monitor. Off: it pauses and goes quiet until you click back, as in 1997."),
             new("saves.folder", "Saves", "Save folder", OptionKind.Text, OptionValue.From(""),
                 "Where GAME > SAVE puts your save games. Leave empty for the default: Saves in the GNome Data folder next to GNome.exe. Paste a full path, like D:\\Games\\G-Nome Saves or a OneDrive or Dropbox folder, to keep them somewhere else; the folder is made if needed. Your campaign progress and the save names go with them, so the same folder works on another PC. Saves already in the default folder are copied over the first time, never moved or deleted. Other settings stay in the default place."),
             new("multiplayer.join-address", "Multiplayer", "Join a game at", OptionKind.Text, OptionValue.From(""),
@@ -48,6 +58,21 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
                 "Asks your router (UPnP) to forward the port to this PC while you host, and closes it again when the game exits. Only needed to host over the internet without a VPN. Many routers have UPnP turned off; then use Tailscale or ZeroTier instead."),
         }, HasSetup: NeedsDisc(), Branding: new LauncherTheme("#15191C", "#252C30", "#D9B96E", "#F2F1EB", "#B5BEC2",
             BackgroundImage: BackgroundPicture(), BackgroundOpacity: 0.14));
+
+    /// <summary>Controller buttons: any button or trigger to any of these (native/gamepad.c reads GNOME_PAD_MAP).
+    /// Named by what they do where that is confirmed (fire mounts, throttle, pause, the exit prompt); otherwise by the key.</summary>
+    private static ChoiceItem[] PadActions => new ChoiceItem[]   /* a property: the option list above is built first */
+    {
+        new("fire1", "Fire weapon 1"), new("fire2", "Fire weapon 2"), new("fire3", "Fire weapon 3"), new("fire4", "Fire weapon 4"),
+        new("throttle-up", "Throttle up (+)"), new("throttle-down", "Throttle down (-)"),
+        new("twist-left", "Twist torso left (,)"), new("twist-right", "Twist torso right (.)"),
+        new("space", "Space key"), new("enter", "Enter key"), new("backspace", "Backspace key"), new("a", "A key"),
+        new("f1", "F1 key"), new("f2", "F2 key"), new("f3", "F3 key"), new("f4", "F4 key"),
+        new("pause", "Pause"), new("esc", "Esc (menus, exit prompt)"), new("none", "Nothing"),
+    };
+    private static string[] PadControls => new[] { "rt", "lt", "rb", "lb", "a", "b", "x", "y", "start", "back", "up", "right", "down", "left", "ls", "rs" };
+    private static OptionDefinition PadButton(string id, string label, string standard) =>
+        new("pad." + id, "Controls", label, OptionKind.Choice, OptionValue.From(standard), "What this controller button does in the game.", Choices: PadActions);
 
     /// <summary>The public download carries no game files: the launcher then shows Game setup, which reads the player's disc.</summary>
     private static bool NeedsDisc()
@@ -90,6 +115,9 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
         new("bug-report", "Make a bug report",
             "Packs the logs, crash reports, settings, saves and a short system summary into one zip on your Desktop, ready to attach to a GitHub issue or send to the developer. Your Windows user name is left out. Works while the game is running too, and can then include a snapshot of a frozen game.",
             context => BugReport.MakeAsync(context.Values, context.Owner, context.Progress), RequiresCleanDraft: false),
+        new("add-scans", "Add the manual scans",
+            "Have the scans of the printed manual, reference card and box (the \"G-Nome Manual & Box Scans\" zip)? Pick the zip, or any picture inside its folder, and they appear under Manual & extras. They are copied into GNome Data on this PC only.",
+            context => AddScansAsync(context.Owner, context.Progress), RequiresCleanDraft: false),
         new("open-logs", "Open the logs folder",
             "Runtime logs (one per game run) and crash reports, in the Logs folder inside GNome Data, next to GNome.exe.",
             _ => { Directory.CreateDirectory(BugReport.LogsFolder); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(BugReport.LogsFolder) { UseShellExecute = true })?.Dispose(); return Task.CompletedTask; },
@@ -99,6 +127,24 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
             _ => { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(BugReport.IssuesUrl) { UseShellExecute = true })?.Dispose(); return Task.CompletedTask; },
             RequiresCleanDraft: false),
     };
+
+    private static async Task AddScansAsync(object? owner, IProgress<OperationProgress>? progress)
+    {
+        var window = owner as IWin32Window;
+        if (!GameInstallation.Current.NeedsDisc) { MessageBox.Show(window, "This build already has the manual: see Manual & extras.", "Manual scans"); return; }
+        if (!File.Exists(Path.Combine(DiscSetup.GameRoot, "setup.json"))) { MessageBox.Show(window, "Set up the game from your CD first (Game setup), then add the scans.", "Manual scans"); return; }
+        using var dialog = new OpenFileDialog { Title = "Choose the G-Nome manual scans zip (or any picture in its folder)", Filter = "Manual scans (*.zip;*.png)|*.zip;*.png|All files (*.*)|*.*" };
+        if (dialog.ShowDialog(window) != DialogResult.OK) return;
+        try
+        {
+            var pages = await Task.Run(() => DiscLibrary.ImportScans(dialog.FileName, progress));
+            MessageBox.Show(window, $"Added {pages} pages. Open Manual & extras to read them.", "Manual scans", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or OutOfMemoryException)
+        {
+            MessageBox.Show(window, error.Message, "Manual scans", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
 
     public string? LogDirectory(ProfileDescriptor profile) => BugReport.LogsFolder;
 
@@ -162,6 +208,8 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
                 {"GNOME_SAVE_DIR",Value("saves.folder").Trim()},
                 {"PCRECOMP_DPLAY_HOST",Value("multiplayer.join-address").Trim()},
                 {"PCRECOMP_DPLAY_PORT",Value("multiplayer.port")},
+                {"GNOME_PAD_MAP",string.Join(",",PadControls.Select(c=>c+"="+Value("pad."+c)))},
+                {"GNOME_BACKGROUND_PLAY",Value("display.background-play").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_UPNP",Value("multiplayer.upnp").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"}});
     }
 }

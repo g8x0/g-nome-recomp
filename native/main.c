@@ -39,6 +39,7 @@ static void service(void) {
     sub_1001C130();
     {int presented=gnome_graphics_flush();if(!presented)Sleep(1);pacing(presented,!presented);}
     gnome_capture_scene();
+    {extern void gnome_window_service(void);gnome_window_service();}
     if(getenv("GNOME_NATIVE_PROBE") && ++calls%100000==0){uint32_t rt=MEM32(0x10054788);fprintf(stderr,"[service] calls=%u active=%u paused=%u render_state=%d\n",calls,rt?MEM8(rt+0x94D5):0,rt?MEM8(rt+0x94D0):0,(int)(int16_t)MEM16(0x1013CF40));}
 }
 static LONG WINAPI fault_report(EXCEPTION_POINTERS *p) {

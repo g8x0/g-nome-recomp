@@ -111,6 +111,9 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **Music.** The soundtrack is CD audio. It's copied from a real CD in a drive or a `.cue` dump. A lone `.iso` or mounted image has no music; the game plays fine without it, just silently. Run *Game setup* again later to add it.
 - **Multiplayer.** When you host, Windows Firewall may ask about `GNomeNative.exe`: click **Allow** (Private networks is enough on a LAN). See [MULTIPLAYER.md](MULTIPLAYER.md).
 - **Where things are.** Everything (the game files copied from your CD, saves, settings, logs) goes in a **`GNome Data`** folder right next to `GNome.exe`. Keep the two together. If that folder can't be written (for example under Program Files), it uses `%LOCALAPPDATA%\GNomeStatic` instead. Saves can also go anywhere you like: *Saves > Save folder*.
+- **Manual.** *Manual & extras* in the launcher shows the game's README and the installer art from your own CD. If you have scans of the printed manual (the "G-Nome Manual & Box Scans" zip), *Tools > Add the manual scans* adds them there. Nothing is downloaded or uploaded.
+- **Controller.** Any Xbox-style pad works. Every button and trigger can be remapped on the launcher's *Controls* page.
+- **Playing in a window or on another monitor.** *Display > Keep playing when you click away* keeps the game running, with sound, when you click elsewhere. Off, it pauses and goes quiet like the 1997 game.
 - **It's a beta.** Expect bugs, and please report them.
 
 ### Building it yourself

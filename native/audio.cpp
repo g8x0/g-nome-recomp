@@ -5,6 +5,9 @@
 #include <windows.h>
 #include <mmsystem.h>
 #include <xaudio2.h>
+#include <mmdeviceapi.h>
+#include <audiopolicy.h>
+#include <endpointvolume.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -91,7 +94,8 @@ MCIERROR WINAPI cd_command(MCIDEVICEID device,UINT message,DWORD_PTR flags,DWORD
         auto *p=(MCI_OPEN_PARMSA*)parameters;p->wDeviceID=disc_id;fprintf(stderr,"[music] opened local CD audio (tracks02-20)\n");return 0;
     }
     if(device!=disc_id)return mciSendCommandA(device,message,flags,parameters);
-    static unsigned diagnostic_calls;if(getenv("GNOME_NATIVE_PROBE")&&diagnostic_calls++<30)fprintf(stderr,"[cd-command] msg=%X flags=%08lX\n",message,(DWORD)flags);
+    static unsigned diagnostic_calls;static int all=-1;if(all<0)all=getenv("GNOME_TRACE_AUDIO")&&atoi(getenv("GNOME_TRACE_AUDIO"));
+    if(all||(getenv("GNOME_NATIVE_PROBE")&&diagnostic_calls++<30))fprintf(stderr,"[cd-command] t=%lu msg=%X flags=%08lX arg=%08lX mode=%lu\n",GetTickCount(),message,(DWORD)flags,!parameters?0:message==MCI_PLAY?(DWORD)((MCI_PLAY_PARMS*)parameters)->dwFrom:message==MCI_STATUS?(DWORD)((MCI_STATUS_PARMS*)parameters)->dwItem:0,(DWORD)mode);
     switch(message){
     case MCI_CLOSE:stop_voice();return 0;
     case MCI_SET:{auto *p=(MCI_SET_PARMS*)parameters;if((flags&MCI_SET_TIME_FORMAT)&&p){if(p->dwTimeFormat!=MCI_FORMAT_TMSF&&p->dwTimeFormat!=MCI_FORMAT_MSF&&p->dwTimeFormat!=MCI_FORMAT_MILLISECONDS)return MCIERR_BAD_TIME_FORMAT;time_format=p->dwTimeFormat;}return 0;}
@@ -119,7 +123,67 @@ MMRESULT WINAPI cd_aux_caps(UINT_PTR, LPAUXCAPSA caps,UINT size){if(!caps)return
 MMRESULT WINAPI cd_aux_get(UINT,LPDWORD volume){if(!volume)return MMSYSERR_INVALPARAM;*volume=channel_volume;return 0;}
 MMRESULT WINAPI cd_aux_set(UINT,DWORD volume){channel_volume=volume;apply_volume();return 0;}
 }
+/* GNOME_TRACE_AUDIO=1: the game's waveOut sound-effect calls pass through to winmm and are logged
+   (writes summarised once a second per device), with every CD music command, so a sound that goes
+   quiet can be pinned to the call that stopped it. Calls with guest callbacks are not wrapped. */
+static DWORD WINAPI session_meter(LPVOID);
+namespace audio_trace {
+bool tracing;DWORD t0;std::atomic<LONG> writes{0};HWAVEOUT last_device=nullptr;
+typedef MMRESULT (WINAPI *write_fn)(HWAVEOUT,LPWAVEHDR,UINT);typedef MMRESULT (WINAPI *one_fn)(HWAVEOUT);
+write_fn real_write;one_fn real_reset,real_close,real_pause,real_restart;
+double now(){return (GetTickCount()-t0)/1000.0;}
+void tick(){static DWORD last;DWORD t=GetTickCount();if(t-last>=1000){if(last)fprintf(stderr,"[sfx] %.1fs writes/s=%ld device=%p\n",now(),writes.exchange(0),(void*)last_device);last=t;}}
+MMRESULT WINAPI write(HWAVEOUT h,LPWAVEHDR w,UINT n){last_device=h;writes++;tick();return real_write(h,w,n);}
+MMRESULT WINAPI reset(HWAVEOUT h){MMRESULT r=real_reset(h);fprintf(stderr,"[sfx] %.2fs waveOutReset(%p)=%u\n",now(),(void*)h,r);return r;}
+MMRESULT WINAPI close(HWAVEOUT h){MMRESULT r=real_close(h);fprintf(stderr,"[sfx] %.2fs waveOutClose(%p)=%u\n",now(),(void*)h,r);return r;}
+MMRESULT WINAPI pause(HWAVEOUT h){MMRESULT r=real_pause(h);fprintf(stderr,"[sfx] %.2fs waveOutPause(%p)=%u\n",now(),(void*)h,r);return r;}
+MMRESULT WINAPI restart(HWAVEOUT h){MMRESULT r=real_restart(h);fprintf(stderr,"[sfx] %.2fs waveOutRestart(%p)=%u\n",now(),(void*)h,r);return r;}
+typedef HRESULT (WINAPI *dsc_fn)(const GUID*,void**,void*);dsc_fn real_dsc;
+/* DirectSound: the real vtables are patched once (process-wide) so buffer creation, Play, Stop and
+   Release are logged. Guest code calls through the same vtable pointers, so nothing else changes. */
+typedef HRESULT (WINAPI *create_fn)(void*,const void*,void**,void*);typedef HRESULT (WINAPI *play_fn)(void*,DWORD,DWORD,DWORD);
+typedef HRESULT (WINAPI *stop_fn)(void*);typedef ULONG (WINAPI *release_fn)(void*);typedef HRESULT (WINAPI *dup_fn)(void*,void*,void**);
+create_fn real_create;dup_fn real_dup;
+typedef HRESULT (WINAPI *coop_fn)(void*,HWND,DWORD);coop_fn real_coop;
+HRESULT WINAPI ds_coop(void *ds,HWND w,DWORD level){HRESULT r=real_coop(ds,w,level);char c[64]="";GetClassNameA(w,c,64);if(tracing)fprintf(stderr,"[sfx] %.2fs SetCooperativeLevel(%p hwnd=%p %s level=%lu)=%08lX foreground=%p\n",now(),ds,(void*)w,c,level,r,(void*)GetForegroundWindow());return r;}
+/* primary and secondary buffers have different vtables: remember the originals per vtable */
+struct Vt{void **vt;play_fn play;stop_fn stop;release_fn release;};Vt vts[8];int nvts;
+Vt *find(void *b){void **vt=*(void***)b;for(int i=0;i<nvts;i++)if(vts[i].vt==vt)return &vts[i];return nullptr;}
+void patch(void **vt,int i,void *fn,void **old){DWORD o;VirtualProtect(&vt[i],sizeof(void*),PAGE_EXECUTE_READWRITE,&o);*old=vt[i];vt[i]=fn;VirtualProtect(&vt[i],sizeof(void*),o,&o);}
+HRESULT WINAPI buf_play(void *b,DWORD r1,DWORD prio,DWORD flags){HRESULT r=find(b)->play(b,r1,prio,flags);fprintf(stderr,"[sfx] %.2fs Play(%p,%s)=%08lX\n",now(),b,flags&1?"loop":"once",r);return r;}
+HRESULT WINAPI buf_stop(void *b){HRESULT r=find(b)->stop(b);fprintf(stderr,"[sfx] %.2fs Stop(%p)=%08lX\n",now(),b,r);return r;}
+ULONG WINAPI buf_release(void *b){ULONG r=find(b)->release(b);if(!r)fprintf(stderr,"[sfx] %.2fs Released(%p)\n",now(),b);return r;}
+void patch_buffer(void *b){if(!b||find(b)||nvts==8)return;Vt &v=vts[nvts];v.vt=*(void***)b;nvts++;
+    patch(v.vt,2,(void*)buf_release,(void**)&v.release);patch(v.vt,12,(void*)buf_play,(void**)&v.play);patch(v.vt,18,(void*)buf_stop,(void**)&v.stop);}
+/* DirectSound mutes a buffer made without DSBCAPS_GLOBALFOCUS whenever Windows thinks the game's
+   window is not in front: an alt-tab, a click on another monitor, a fullscreen switch. The game then
+   still "plays" the sound (no Stop, nothing to restart) but it is silent until focus is regained
+   exactly right. That is the likeliest cause of the menu ambience going quiet. Every secondary
+   buffer is made global-focus here; whether the game is heard in the background is decided by
+   G-Nome itself (gnome_audio_focus, from the "Keep playing in the background" option). */
+HRESULT WINAPI ds_create(void *ds,const void *desc,void **out,void *outer){
+    DWORD copy[16]={0};const DWORD *d=(const DWORD*)desc;
+    if(d&&d[0]>=20&&d[0]<=sizeof copy&&!(d[1]&1)&&!getenv("GNOME_DIAGNOSTIC_NO_GLOBALFOCUS")){memcpy(copy,d,d[0]);copy[1]|=0x8000;desc=copy;}
+    HRESULT r=real_create(ds,desc,out,outer);
+    if(tracing)fprintf(stderr,"[sfx] %.2fs CreateSoundBuffer(flags=%08lX bytes=%lu)=%08lX -> %p\n",now(),d?d[1]:0,d?d[2]:0,r,out?*out:nullptr);
+    if(tracing&&SUCCEEDED(r)&&out)patch_buffer(*out);return r;}
+HRESULT WINAPI ds_dup(void *ds,void *src,void **out){HRESULT r=real_dup(ds,src,out);if(tracing)fprintf(stderr,"[sfx] %.2fs Duplicate(%p)=%08lX -> %p\n",now(),src,r,out?*out:nullptr);if(tracing&&SUCCEEDED(r)&&out)patch_buffer(*out);return r;}
+HRESULT WINAPI dsc(const GUID *g,void **out,void *outer){HRESULT r=real_dsc(g,out,outer);if(tracing)fprintf(stderr,"[sfx] %.2fs DirectSoundCreate=%08lX object=%p\n",now(),r,out?*out:nullptr);
+    static bool patched;if(SUCCEEDED(r)&&out&&*out&&!patched){patched=true;void **vt=*(void***)*out;patch(vt,3,(void*)ds_create,(void**)&real_create);patch(vt,5,(void*)ds_dup,(void**)&real_dup);patch(vt,6,(void*)ds_coop,(void**)&real_coop);}
+    return r;}
+void init(){
+    const char *e=getenv("GNOME_TRACE_AUDIO");tracing=e&&atoi(e);t0=GetTickCount();
+    /* Always: DirectSound is hooked so every buffer is created with DSBCAPS_GLOBALFOCUS (below). */
+    if(HMODULE d=LoadLibraryA("dsound.dll")){real_dsc=(dsc_fn)GetProcAddress(d,"DirectSoundCreate");if(real_dsc)native32_redirect("DirectSoundCreate",(void*)dsc);}
+    if(!tracing)return;{HANDLE t=CreateThread(nullptr,0,session_meter,nullptr,0,nullptr);if(t)CloseHandle(t);}HMODULE w=LoadLibraryA("winmm.dll");if(!w)return;
+    real_write=(write_fn)GetProcAddress(w,"waveOutWrite");real_reset=(one_fn)GetProcAddress(w,"waveOutReset");real_close=(one_fn)GetProcAddress(w,"waveOutClose");
+    real_pause=(one_fn)GetProcAddress(w,"waveOutPause");real_restart=(one_fn)GetProcAddress(w,"waveOutRestart");
+    native32_redirect("waveOutWrite",(void*)write);native32_redirect("waveOutReset",(void*)reset);native32_redirect("waveOutClose",(void*)close);
+    native32_redirect("waveOutPause",(void*)pause);native32_redirect("waveOutRestart",(void*)restart);fprintf(stderr,"[sfx] tracing waveOut and DirectSound\n");
+}
+}
 extern "C" void gnome_audio_init(const char *directory){
+    audio_trace::init();
     game_directory=directory;const char *mute=getenv("PCRECOMP_MUTE");muted=mute&&*mute&&strcmp(mute,"0");
     int found=0;for(int i=2;i<=20;i++)found+=wave_file(i,false);initialized=found==19;
     fprintf(stderr,"[music] validated %d/19 local PCM tracks\n",found);
@@ -149,4 +213,38 @@ extern "C" int gnome_audio_self_test(){
     ok=ok&&mode==MCI_MODE_STOP&&test_notifications==1;
     fprintf(stdout,"{\"passed\":%s,\"tracks\":19,\"samples_after_80ms\":%lu,\"pause_position\":%lu,\"pause_position_later\":%lu,\"notifications\":%d,\"muted\":true}\n",ok?"true":"false",advanced,paused,paused_again,test_notifications);
     cd_command(disc_id,MCI_CLOSE,0,0);gnome_audio_shutdown();DestroyWindow(window);return ok?0:1;
+}
+
+/* The game in the background: heard or not is G-Nome's decision, not DirectSound's (see ds_create).
+   Mutes this process's audio session (effects, dialogue, movies and music alike) while the game is
+   behind another window, unless the player chose to keep it playing. The session mute is used, not
+   a volume, so the player's own mixer level is never touched. On a worker thread so the game
+   thread's COM apartment is left alone. */
+static DWORD WINAPI session_mute(LPVOID on){
+    HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);IMMDeviceEnumerator *en=nullptr;IMMDevice *dev=nullptr;IAudioSessionManager *sm=nullptr;ISimpleAudioVolume *sv=nullptr;
+    if(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,__uuidof(IMMDeviceEnumerator),(void**)&en))&&SUCCEEDED(en->GetDefaultAudioEndpoint(eRender,eConsole,&dev))
+       &&SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager),CLSCTX_ALL,nullptr,(void**)&sm))&&SUCCEEDED(sm->GetSimpleAudioVolume(nullptr,FALSE,&sv)))sv->SetMute(on?TRUE:FALSE,nullptr);
+    if(sv)sv->Release();if(sm)sm->Release();if(dev)dev->Release();if(en)en->Release();if(SUCCEEDED(com))CoUninitialize();return 0;
+}
+/* GNOME_TRACE_AUDIO: once a second, this process's own audio-session peak (what the player would
+   hear, measured by Windows) and whether the game window is in front: evidence for "is it audible". */
+static DWORD WINAPI session_meter(LPVOID){
+    CoInitializeEx(nullptr,COINIT_MULTITHREADED);IMMDeviceEnumerator *en=nullptr;IMMDevice *dev=nullptr;IAudioSessionManager2 *sm=nullptr;
+    if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,__uuidof(IMMDeviceEnumerator),(void**)&en))||FAILED(en->GetDefaultAudioEndpoint(eRender,eConsole,&dev))
+       ||FAILED(dev->Activate(__uuidof(IAudioSessionManager2),CLSCTX_ALL,nullptr,(void**)&sm)))return 0;
+    DWORD me=GetCurrentProcessId();
+    for(;;){Sleep(1000);float peak=0;int found=0;IAudioSessionEnumerator *list=nullptr;
+        if(SUCCEEDED(sm->GetSessionEnumerator(&list))){int n=0;list->GetCount(&n);
+            for(int i=0;i<n;i++){IAudioSessionControl *c=nullptr;IAudioSessionControl2 *c2=nullptr;IAudioMeterInformation *m=nullptr;
+                if(SUCCEEDED(list->GetSession(i,&c))&&SUCCEEDED(c->QueryInterface(__uuidof(IAudioSessionControl2),(void**)&c2))){DWORD pid=0;c2->GetProcessId(&pid);
+                    if(pid==me&&SUCCEEDED(c->QueryInterface(__uuidof(IAudioMeterInformation),(void**)&m))){float v=0;m->GetPeakValue(&v);peak=std::max(peak,v);found++;m->Release();}}
+                if(c2)c2->Release();if(c)c->Release();}
+            list->Release();}
+        HWND w=FindWindowA("VIEW_CLASS",nullptr);
+        fprintf(stderr,"[meter] %.1fs peak=%.4f sessions=%d front=%d\n",audio_trace::now(),peak,found,w&&GetForegroundWindow()==w);}
+}
+extern "C" void gnome_audio_focus(int in_front){
+    static int last=-1;if(muted||in_front==last)return;last=in_front;
+    if(audio_trace::tracing)fprintf(stderr,"[sfx] %.2fs game %s: sound %s\n",audio_trace::now(),in_front?"in front":"in the background",in_front?"on":"muted");
+    HANDLE t=CreateThread(nullptr,0,session_mute,(LPVOID)(INT_PTR)!in_front,0,nullptr);if(t)CloseHandle(t);
 }
