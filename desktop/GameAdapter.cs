@@ -140,7 +140,7 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
             "Shows the port and the address players type to join your game, checks Windows Firewall, and copies the address. In the game choose Network > Host > Internet TCP/IP; there is no address box in the game itself.",
             context => Hosting.ShowAsync(context.Owner as IWin32Window, Port(context.Values)), RequiresCleanDraft: false),
         new("firewall", "Allow multiplayer through Windows Firewall",
-            "For hosting. Lets other players reach your game on the multiplayer port (TCP and UDP) on every network type, and keeps working after updates: Windows' own Allow prompt is tied to one version of the game and can hide behind a fullscreen game. Asks for administrator permission once. Over the internet you also need the port forwarded on your router to this PC, or a VPN.",
+            "For hosting. Lets other players reach your game on the multiplayer port (TCP and UDP), and keeps working after updates. Asks for administrator permission once. Over the internet the port must also be forwarded on your router, or use a VPN.",
             context =>
             {
                 MessageBox.Show(context.Owner as IWin32Window, Firewall.Request(Port(context.Values)), "Windows Firewall", MessageBoxButtons.OK, MessageBoxIcon.Information);
