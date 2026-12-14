@@ -39,14 +39,15 @@
 
 **Plays better**
 - Xbox-style controller support, with optional inverted aim.
+- Optional MechWarrior-style controls: mouse aim and torso twist, WASD movement, mouse buttons fire. See [Controls](#controls).
 - Native audio through XAudio2, with music volume separate from effects and dialogue.
 - Saves, settings and logs live in a `GNome Data` folder next to `GNome.exe`, so the whole thing can sit on any drive or be backed up in one go. The launcher's **Save folder** setting can put your saves, their names and your campaign progress anywhere instead, such as a OneDrive or Dropbox folder to share them between PCs.
 
 **Multiplayer is back**
-- The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Up to three players have been tested so far.
+- The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Two players on two PCs have played over the internet through Tailscale, and three players on one PC have been tested.
 - The dead "MPath MPlayer" service (Mplayer.com, closed in 2001) is hidden.
 - Free ways to play over the internet:
-  - a VPN app such as Tailscale or ZeroTier;
+  - a VPN app such as Tailscale or ZeroTier (the way to go if the host is on Starlink or another provider that shares one internet address between customers);
   - the host's address or host name (a No-IP name works) typed into the launcher;
   - optional automatic port opening on the host's router (UPnP).
 - The research and test results are in [MULTIPLAYER.md](MULTIPLAYER.md).
@@ -97,12 +98,12 @@ Every screenshot is a real capture of the running game or launcher (Hardware 3D)
 | Hardware 3D renderer | **Preview**: all missions pass, but it has not had as much play as the original renderer |
 | Controller | **Works** |
 | LAN multiplayer, 2-3 players on one PC | **Works**: lobby, launch, players see each other, weapon fire replicates |
-| Multiplayer between two PCs, over a VPN or through UPnP | **Needs testing with real players** |
-| Deathmatch damage, kills, score screen | **Needs testing with real players** |
+| Multiplayer between two PCs over the internet | **Works over Tailscale** (two players, December 2026). Port forwarding and UPnP still need testing |
+| Deathmatch damage, kills, score screen | **Needs more testing**: one match has been played between two PCs |
 | Clean-machine testing | **Not done yet** |
 | Public download | **Beta**: [GNome.exe](https://github.com/rages4calm/g-nome-recomp/releases/latest), sets itself up from your own CD |
 
-Help wanted: if you own the game, grab the [beta](https://github.com/rages4calm/g-nome-recomp/releases/latest) and [tell us](https://github.com/rages4calm/g-nome-recomp/issues/new/choose) what breaks, especially multiplayer between two PCs.
+Help wanted: if you own the game, grab the [beta](https://github.com/rages4calm/g-nome-recomp/releases/latest) and [tell us](https://github.com/rages4calm/g-nome-recomp/issues/new/choose) what breaks, especially multiplayer with three or more players.
 
 ## Getting started
 
@@ -121,7 +122,7 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **"Windows protected your PC" (SmartScreen).** It shows for new programs that aren't code-signed, not because anything is wrong. Click *More info*, then *Run anyway*. Only do that for a copy downloaded from this repo's Releases page.
 - **Antivirus.** A few antivirus programs flag new, unsigned games. If yours quarantines `GNome.exe` or `GNomeNative.exe`, restore it, allow it, and tell us in an issue.
 - **Music.** The soundtrack is CD audio. It's copied from a real CD in a drive or a `.cue` dump. A lone `.iso` or mounted image has no music; the game plays fine without it, just silently. Run *Game setup* again later to add it.
-- **Multiplayer.** To host, use *Tools > Allow multiplayer through Windows Firewall* once (it keeps working after updates), then *Tools > What do I tell players?* for the address and port to give out (TCP and UDP 47700). There is no address box in the game: joiners type the host's address in the launcher, *Multiplayer > Host address*. See [MULTIPLAYER.md](MULTIPLAYER.md).
+- **Multiplayer.** To host, use *Tools > Allow multiplayer through Windows Firewall* once (it keeps working after updates), then *Tools > What do I tell players?* for the address and port to give out (TCP and UDP 47700). There is no address box in the game: joiners type the host's address in the launcher, *Multiplayer > Join a game at*. Both players need the same *Network port*. On Starlink, a phone connection or any other provider that shares one internet address between customers, port forwarding can't work: use Tailscale instead (free, about five minutes). The step-by-step guide is in [MULTIPLAYER.md](MULTIPLAYER.md#playing-over-the-internet).
 - **Where things are.** Everything (the game files copied from your CD, saves, settings, logs) goes in a **`GNome Data`** folder right next to `GNome.exe`. Keep the two together. If that folder can't be written (for example under Program Files), it uses `%LOCALAPPDATA%\GNomeStatic` instead. Saves can also go anywhere you like: *Saves > Save folder*.
 - **Manual.** *Manual & extras* in the launcher shows the game's README and the installer art from your own CD. Scans of the printed manual, reference card and box are available [here (MediaFire)](https://www.mediafire.com/file/rmtgbcjkxwo0y9x/G-Nome_Manual_%26_Box_Scans_%26_Ref_Sheet.zip/file); this project doesn't host them. Download the zip, then *Tools > Add the manual scans* adds it to Manual & extras. The launcher itself never downloads or uploads them.
 - **Controller.** Any Xbox-style pad works. Every button and trigger can be remapped on the launcher's *Controls* page.
@@ -152,7 +153,7 @@ For developers. You need Windows, an image of your own CD in `G-Nome Disc Dump/`
 | F1 / F2 | Network chat | Esc | Leave the mission |
 | F11 | Fullscreen | | |
 
-**MechWarrior-style controls** (launcher: *Controls > MechWarrior-style mouse and WASD*, off by default), like MechWarrior Online and MechWarrior 5: the mouse twists the torso and aims, W/S throttle, A/D turn, left and right mouse buttons fire weapons 1 and 2. Auto-Tracking, Auto-Pilot and Next Waypoint move from W, A, S to T, G, N; every other key stays. The pointer is held in the game during a mission and let go in menus or when you switch windows.
+**MechWarrior-style controls** (launcher: *Controls > MechWarrior-style mouse and WASD*, off by default), like MechWarrior Online and MechWarrior 5: the mouse twists the torso and aims, W/S throttle, A/D turn, left and right mouse buttons fire weapons 1 and 2. Auto-Tracking, Auto-Pilot and Next Waypoint move from W, A, S to T, G, N; every other key stays. The pointer is held in the game during a mission and let go in menus or when you switch windows. *Mouse sensitivity* (1-20) and *Invert mouse aim* are on the same page.
 
 ## How it works
 

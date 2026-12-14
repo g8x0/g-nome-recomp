@@ -46,6 +46,7 @@ static void frame_period(void){
     if(gn_networked){if(MEM32(v+0xF4)==(uint32_t)want)MEM32(v+0xF4)=30;return;}
     if(MEM32(v+0xF4)==30)MEM32(v+0xF4)=(uint32_t)want;
 }
+static void menu_ambience(void);
 static void service(void) {
     static unsigned calls;
     frame_period();
@@ -53,6 +54,7 @@ static void service(void) {
     {int presented=gnome_graphics_flush();if(!presented)Sleep(1);pacing(presented,!presented);}
     gnome_capture_scene();
     {extern void gnome_window_service(void);gnome_window_service();}
+    menu_ambience();
     if(getenv("GNOME_NATIVE_PROBE") && ++calls%100000==0){uint32_t rt=MEM32(0x10054788);fprintf(stderr,"[service] calls=%u active=%u paused=%u render_state=%d\n",calls,rt?MEM8(rt+0x94D5):0,rt?MEM8(rt+0x94D0):0,(int)(int16_t)MEM16(0x1013CF40));}
 }
 static LONG WINAPI fault_report(EXCEPTION_POINTERS *p) {
@@ -247,6 +249,39 @@ static void gn_join_session(void) {
    entry, but its empty row could still be clicked and opened the dead service's "Connect to Mplayer"
    dialog. Return 0, which NETGN treats as "not launched", without loading Mpn.dll. cdecl, no arguments. */
 void gn_mplayer_gone(void) { g_eax = 0; g_esp += 4; }
+/* The menu's background loop after a network game. The front end plays it with script 8315
+   (DSPlayWave(8398, 10000, 0, loop, 0, 200, 1)) and a mission unloads it. Leaving single player
+   (5998) and the "game over" message (6001) call 8315 again, but the network routes that end at the
+   score screen, a lost connection or the host's abort (7737, 7943) never do, so in 1997 too the menu
+   stayed silent after any network game. Every one of those routes calls DPDeInit: a second and a half
+   later (long after 6001's own 8315, so never twice), once no mission is running, the loop is started
+   the way 8315 does it if it is not already loaded. A lobby that was left still has it, so that stays. */
+void sub_1011FD0C(void); void sub_102029CB(void);
+static uint32_t gn_wave_ctx; static DWORD gn_ambience_due;
+static void gn_play_wave(void) { gn_wave_ctx = MEM32(g_esp + 4); sub_1011FD0C(); }
+static void gn_dp_deinit(void) {
+    recomp_func_t traced = nettrace_lookup(0x102029CBu);
+    if (traced) traced(); else sub_102029CB();
+    gn_ambience_due = timeGetTime() + 1500; if (!gn_ambience_due) gn_ambience_due = 1;
+}
+static int gn_wave_loaded(uint32_t id) {
+    uint32_t table = MEM32(0x1013CF38u + 0x4B8), count = MEM32(0x1013CF38u + 0x4B4);
+    for (uint32_t i = 0; table && i < count && i < 4096; i++) if (MEM32(table + i * 80 + 0x18) == id) return 1;
+    return 0;
+}
+static void menu_ambience(void) {
+    if (!gn_ambience_due || (int32_t)(timeGetTime() - gn_ambience_due) < 0) return;
+    if ((int16_t)MEM16(0x1013CF40u) == 1) return;                 /* a mission is still running: wait for the menu */
+    gn_ambience_due = 0;
+    if (!gn_wave_ctx || gn_wave_loaded(8398)) return;
+    static const uint32_t args[8] = {0, 8398, 10000, 0, 1, 0, 200, 1};
+    uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, ebx = g_ebx, esp = g_esp, ebp = g_ebp, esi = g_esi, edi = g_edi, cur = g_cur_func;
+    for (int i = 7; i >= 0; i--) { g_esp -= 4; MEM32(g_esp) = i ? args[i] : gn_wave_ctx; }
+    g_esp -= 4; MEM32(g_esp) = 0;                                  /* return address: the callee's ret pops it */
+    sub_1011FD0C();
+    fprintf(stderr, "[sound] menu loop restarted after the network game (%s)\n", g_eax ? "playing" : "failed");
+    g_eax = eax; g_ecx = ecx; g_edx = edx; g_ebx = ebx; g_esp = esp; g_ebp = ebp; g_esi = esi; g_edi = edi; g_cur_func = cur;
+}
 int gnome_mouselook_on(void);void gn_check_action(void);
 recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x10202359u) return gn_enum_providers;
@@ -254,6 +289,8 @@ recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x10202AC2u) return gn_enum_sessions;
     if (va == 0x10202CC7u) return gn_join_session;
     if (va == 0x1001AF10u) return gn_run_msg;
+    if (va == 0x102029CBu) return gn_dp_deinit;                   /* NETGN's DPDeInit and RENDER's DSPlayWave: menu_ambience */
+    if (va == 0x1011FD0Cu) return gn_play_wave;
     if (va == 0x1010C631u && gnome_mouselook_on()) return gn_check_action;   /* RENDER's CheckActionState: mouselook.c */
     recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va);
 }

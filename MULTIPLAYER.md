@@ -2,6 +2,36 @@
 
 Research notes, 2026-12-12. Constraint from the owner and the streamer: **nobody pays anything**, including the players, the project and any server.
 
+## Playing over the internet
+
+A players' guide, from the first game between two homes (2026-12-13). Both players need G-Nome 0.1.11 or later.
+
+**First, can the host take connections from the internet at all?** Not if their internet provider shares one public address between many customers ("CGNAT"). Starlink does this, so do phone and 5G home internet and some cable and fibre providers. Port forwarding can't help then, however it is set up. Use Tailscale below. Tailscale also avoids touching the router, so it is the easiest way for everyone.
+
+### With Tailscale (recommended, free)
+
+1. Everyone installs [Tailscale](https://tailscale.com/download) and signs in.
+2. The host invites the other players to their Tailscale network: in the [admin console](https://login.tailscale.com/admin/users), *Users > Invite users*, and send them the link. Each player opens it, accepts, and switches the Tailscale app to the host's network.
+3. The host's Tailscale address starts with `100.`. It is shown in the Tailscale app, and in the admin console under *Machines*.
+4. The host runs *Tools > Allow multiplayer through Windows Firewall* in the launcher once, then hosts: *Network > Host > Internet TCP/IP*.
+5. Each joiner types the host's `100.x.x.x` address in the launcher, *Multiplayer > Join a game at*, presses Play, and goes to *Network > Join > Internet TCP/IP*. The host's game appears in the list.
+
+Tailscale's default rules let every machine on the network reach every port of every other, so there is nothing more to open. If you changed those rules, allow TCP and UDP on the game's port.
+
+### With port forwarding
+
+The host's router forwards the port (default **47700**), **TCP and UDP**, to the host's PC, or the host ticks *Multiplayer > Open the port on my router when hosting* (UPnP). Joiners type the host's public address or a host name (a No-IP name works) in *Join a game at*. *Tools > What do I tell players?* shows the address and port to give out.
+
+### When the joiner sees no game
+
+- **Everyone must use the same *Network port*.** A host on 6073 and a joiner on 47700 never find each other.
+- **A port checker only answers while the game is hosting**, that is, while the host sits in the lobby.
+- **"Filtered" in a port scan** means something dropped the packets before they reached the host's PC: the router's forward is missing or points at the wrong PC, or the provider uses CGNAT. **"Closed"** means the packets reached the PC but nothing was listening, so the game was not hosting yet.
+- **The log says what happened.** Each run writes `GNome Data\Logs\runtime-<number>.log`:
+  - joiner: `[dplay] looking for games at <address>, port <port>` shows where it searched;
+  - host: `[dplay] a player at <address> is looking for games (answered: yes)` means the joiner's search arrived, and `[dplay] connection from <address>` means they joined.
+  - If the host's log never mentions the joiner, the joiner's packets never arrived: it's the network, not the game.
+
 ## What the game did in 1997
 
 Evidence from the disc and the manual, pages 16–19:
@@ -100,7 +130,24 @@ Tools for this: `tools/net_duo.py`, plus `tools/script_probe.py` (each copy is m
 - **Companion Multiplayer page.** "Join a game at" (an address or several, sets `PCRECOMP_DPLAY_HOST`), "Network port" (`PCRECOMP_DPLAY_PORT`, default 47700), and "Open the port on my router when hosting" (`GNOME_UPNP`, off by default).
 - **Upstream.** `upstream/pcrecomp-dplay32-enum-address-types.patch` is the lobby `EnumAddressTypes` fix for pcrecomp's `dplay32`. It was merged upstream as pcrecomp `0209135` ([sp00nznet/pcrecomp#272](https://github.com/sp00nznet/pcrecomp/pull/272), 2026-12-13). G-Nome still pins pcrecomp `e3a44f0`, so the copy in `native/main.c` stays until the pin moves past `0209135`; then it and this patch file can go.
 
-Still needs people: deathmatch damage, kills and the score screen between humans; two PCs; Tailscale/ZeroTier between two homes; a router with UPnP on. Invite codes (stage 4) need a Cloudflare account and are not started.
+Still needs people: deathmatch damage, kills and the score screen between humans; a router with UPnP on. (Two PCs over Tailscale between two homes: done 2026-12-13, below.) Invite codes (stage 4) need a Cloudflare account and are not started.
+
+## First game between two homes (2026-12-13)
+
+- **Port forwarding failed, Tailscale worked.** A port scan of the first host showed the port "filtered" from outside (the router's forward never took effect), and Starlink, which they use, shares addresses between customers (CGNAT), which rules out hosting through it anyway. Both joined one Tailscale network. The joiner found the game by the host's `100.x` address (`a player at 100.x.x.x is looking for games`, then `connection from 100.x.x.x`), and they played a match and left normally. The runtime log showed no faults and no GPU fallbacks.
+- **The menu went silent after a network game: fixed.** The front end's background loop (wave 8398, started by script 8315) is unloaded when a mission starts. Leaving single player (script 5998) and the "game over" message (6001) start it again. But the routes that end at the network score screen, a lost connection or the host's abort (7737, 7943) never call 8315. Going by its scripts, the 1997 game went silent the same way. `native/main.c` (`menu_ambience`) watches NETGN's `DPDeInit`, which every one of those routes calls. A second and a half later, once no mission is running (`Pause3D` state not 1), it plays the loop exactly as 8315 does, unless the loop is already loaded. Verified on both copies of a two-copy match: the sound level after the score screen held at 0.07-0.17 instead of 0. Leaving a lobby, which never stops the loop, was left alone: one loop, no restart.
+
+## Rollback netcode?
+
+Asked after the first game. Rollback (as in fighting games and in [this Gauntlet Dark Legacy port](https://github.com/sabishii-bit/Gauntlet-Dark-Legacy-PC-Port)) sends only each player's inputs. Every PC runs the whole game from them, guesses the inputs that haven't arrived, and when a guess was wrong it restores a saved copy of the game state from a few frames back and replays to now.
+
+Why it does not carry over to G-Nome:
+
+- **The Gauntlet port is a different kind of project.** It is a C++ rewrite of the game (its `src/game` has the combat, enemies and levels as its own code). The game state is its own C++ values, which its `LocalStateHistory` copies every frame. Gauntlet was also a same-screen co-op game, so all four players' inputs already fed one simulation. Its rollback code (`src/game/rollback`, `src/game/netplay`) is written around that engine. It is GPL-3.0, while this project is MIT.
+- **G-Nome's 1997 multiplayer works the other way round.** Each PC runs its own mech, and the game sends state: positions, shots (`NetDPSendCreDO`, one message per shot), and damage. Your own mech never waits for the network, so there is no input lag to hide. The other players' mechs are shown where their last message put them.
+- **Rollback would mean replacing the game's netcode, not adding to it.** Every PC would have to run every mech and the AI from inputs alone, frame-exact. Measured on 2026-12-12, the front end replays identically, but gameplay does not (it reads real time and its own random numbers). The whole game state would also need saving and restoring many times a second: the script VM, RenderWare's scene, the heap, and the sound and video that a replay must not play twice.
+
+If remote mechs jump or stutter in real games, smoothing them out between messages is the fix that fits this game's design. That work starts with logs from a game where it happened.
 
 ## Modern options, all free
 
