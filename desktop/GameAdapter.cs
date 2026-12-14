@@ -1,8 +1,10 @@
 ﻿using System.Text.Json;
 using Companion.Launcher.Core;
 
-internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagnostics
+internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagnostics, IGameVersion
 {
+    /// <summary>Shown at all times in the launcher (sidebar and title bar), updated or not.</summary>
+    public string DisplayVersion => "v" + ReleaseInfo.Version;
     internal static string UserRoot => Environment.GetEnvironmentVariable("GNOME_USER_DATA") ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GNomeStatic");
     private static readonly GameDefinition Game = new("g-nome-static", "G-Nome", 
