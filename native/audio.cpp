@@ -182,9 +182,13 @@ void init(){
     native32_redirect("waveOutPause",(void*)pause);native32_redirect("waveOutRestart",(void*)restart);fprintf(stderr,"[sfx] tracing waveOut and DirectSound\n");
 }
 }
+static DWORD WINAPI session_start(LPVOID);
 extern "C" void gnome_audio_init(const char *directory){
     audio_trace::init();
-    game_directory=directory;const char *mute=getenv("PCRECOMP_MUTE");muted=mute&&*mute&&strcmp(mute,"0");
+    const char *mute=getenv("PCRECOMP_MUTE"),*option=getenv("GNOME_MUTE");
+    game_directory=directory;muted=(mute&&*mute&&strcmp(mute,"0"))||(option&&*option&&strcmp(option,"0"));
+    /* The session's mute flag only: the player's own level for G-Nome in the volume mixer is theirs and is left alone. */
+    if(HANDLE t=CreateThread(nullptr,0,session_start,(LPVOID)(INT_PTR)muted,0,nullptr)){WaitForSingleObject(t,2000);CloseHandle(t);}
     int found=0;for(int i=2;i<=20;i++)found+=wave_file(i,false);initialized=found==19;
     fprintf(stderr,"[music] validated %d/19 local PCM tracks\n",found);
     native32_redirect("mciSendCommandA",cd_command);native32_redirect("auxGetNumDevs",cd_aux_count);native32_redirect("auxGetDevCapsA",cd_aux_caps);native32_redirect("auxGetVolume",cd_aux_get);native32_redirect("auxSetVolume",cd_aux_set);
@@ -224,6 +228,19 @@ static DWORD WINAPI session_mute(LPVOID on){
     HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);IMMDeviceEnumerator *en=nullptr;IMMDevice *dev=nullptr;IAudioSessionManager *sm=nullptr;ISimpleAudioVolume *sv=nullptr;
     if(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,__uuidof(IMMDeviceEnumerator),(void**)&en))&&SUCCEEDED(en->GetDefaultAudioEndpoint(eRender,eConsole,&dev))
        &&SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager),CLSCTX_ALL,nullptr,(void**)&sm))&&SUCCEEDED(sm->GetSimpleAudioVolume(nullptr,FALSE,&sv)))sv->SetMute(on?TRUE:FALSE,nullptr);
+    if(sv)sv->Release();if(sm)sm->Release();if(dev)dev->Release();if(en)en->Release();if(SUCCEEDED(com))CoUninitialize();return 0;
+}
+/* At start: the session muted for the "Mute all sound" option, otherwise unmuted (Windows remembers an app's
+   mute flag, so a muted run would leave the next one silent). Earlier builds passed PCRECOMP_MUTE=0, whose
+   waveOutSetVolume(NULL,0xFFFFFFFF) set this session's volume to 100% on every start, and PCRECOMP_MUTE=1 set it
+   to 0: a level of exactly 0 can only be that leftover, so it alone is put back to full. Any other level stays. */
+static DWORD WINAPI session_start(LPVOID on){
+    HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);IMMDeviceEnumerator *en=nullptr;IMMDevice *dev=nullptr;IAudioSessionManager *sm=nullptr;ISimpleAudioVolume *sv=nullptr;
+    if(SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,__uuidof(IMMDeviceEnumerator),(void**)&en))&&SUCCEEDED(en->GetDefaultAudioEndpoint(eRender,eConsole,&dev))
+       &&SUCCEEDED(dev->Activate(__uuidof(IAudioSessionManager),CLSCTX_ALL,nullptr,(void**)&sm))&&SUCCEEDED(sm->GetSimpleAudioVolume(nullptr,FALSE,&sv))){
+        float level=1.0f;if(!on&&SUCCEEDED(sv->GetMasterVolume(&level))&&level==0.0f)sv->SetMasterVolume(1.0f,nullptr);
+        sv->SetMute(on?TRUE:FALSE,nullptr);
+        fprintf(stderr,"[sound] session %s, mixer level %.0f%% (left as the player set it)\n",on?"muted":"unmuted",level*100);}
     if(sv)sv->Release();if(sm)sm->Release();if(dev)dev->Release();if(en)en->Release();if(SUCCEEDED(com))CoUninitialize();return 0;
 }
 /* GNOME_TRACE_AUDIO: once a second, this process's own audio-session peak (what the player would

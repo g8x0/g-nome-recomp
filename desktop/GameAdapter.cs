@@ -259,7 +259,11 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
         args.AddRange(new[]{"--music-volume",Value("audio.music-volume")});
         return new(installation.Runtime, installation.WorkingDirectory, args,
             new Dictionary<string,string>{
-                {"PCRECOMP_MUTE",Value("audio.mute").Equals("True",StringComparison.OrdinalIgnoreCase)||Environment.GetEnvironmentVariable("PCRECOMP_MUTE")=="1"?"1":"0"},
+                /* Never PCRECOMP_MUTE=0: pcrecomp answers it with waveOutSetVolume(NULL,0xFFFFFFFF), which on Vista and later
+                   sets G-Nome's volume-mixer level to 100% on every start. Empty = pcrecomp leaves the session alone; the
+                   "Mute all sound" option is G-Nome's own (GNOME_MUTE, the session's mute flag, never its level). */
+                {"PCRECOMP_MUTE",Environment.GetEnvironmentVariable("PCRECOMP_MUTE")=="1"?"1":""},
+                {"GNOME_MUTE",Value("audio.mute").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_GPU3D",Value("graphics.renderer")=="hardware"?"1":"0"},
                 {"GNOME_GPU3D_SKIP_SOFTWARE",Value("graphics.renderer")=="hardware"?"1":"0"},
                 {"GNOME_GPU_FILTER",Value("graphics.texture-filter")},{"GNOME_GPU_MSAA",Value("graphics.msaa")},

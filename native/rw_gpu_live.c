@@ -273,7 +273,13 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
     int enh=1;{int m=split;
         if(m==1){float cx=0;for(unsigned i=0;i<n;i++)cx+=v[i].sx;enh=cx/n>vx+vw/2;}
         else if(m==2)enh=frame&1; /* alternate scenes: consecutive shots give an A/B pair */}
-    gpu3d_state state={.tex=tex,.linear=1,.perspective=tex&&perspective_all&&enh?1:!!(mode&2),.colorkey=1,.texop=2,.cull=1,.ztest=1,.zwrite=1,.zfunc=4};
+    /* Painter's order, as RW2's software rasterizer: it has no z-buffer and draws polygons in the
+       order RenderWare submits them, so a later polygon always covers an earlier one. The game relies
+       on it: the ground plane is submitted first and terrain set into it (mission 1-5's ravine banks,
+       mode 3, tex 17BFAC00) lies geometrically BELOW it and is drawn over it. A LESSEQUAL test hid those.
+       zfunc 8 = ALWAYS; depth is still written, so the buffer holds the visible surface for replacement
+       models (modelmod.c), which keep their own LESSEQUAL test. */
+    gpu3d_state state={.tex=tex,.linear=1,.perspective=tex&&perspective_all&&enh?1:!!(mode&2),.colorkey=1,.texop=2,.cull=1,.ztest=1,.zwrite=1,.zfunc=8};
     float uv2[128];
     if(tex&&detail_on&&enh&&mode==2&&detail_texture()){
         /* Stage 1: result = 2 * detail * stage 0, detail repeating 6x per base texture. */

@@ -38,7 +38,10 @@ static void pacing(int presented,int slept){
 /* GNOME_FRAME_MS=n (experiment): the game draws a mission frame only when its main view object's periodic
    tick comes due (RENDER.R32 0x1012999B: period +0xF4, measured 30 ms = its 30 fps). Objects advance by elapsed
    time (0x10128FB2), so a shorter period means more frames, not a faster game (2026-12-13: same positions at the
-   same moments at 30 and 15 ms). Network games keep 30: peers exchange state on these ticks. */
+   same moments at 30 and 15 ms). Network games keep 30: peers exchange state on these ticks.
+   Not every update script reads that elapsed time: when the view object is due, EVERY object's update script
+   runs (0x10129BAF), so a script that steps a fixed amount per run runs 2-4x as often at 15/7 ms. Those keep
+   the 30 ms tick in gn_tick_hold below (the eject flight, 2199). */
 static int gn_networked;
 static void frame_period(void){
     static int want=-1;if(want<0){const char *e=getenv("GNOME_FRAME_MS");want=e?atoi(e):0;if(want<5||want>29)want=0;}
@@ -217,8 +220,42 @@ static void gn_enum_providers(void) {
        empty row that still selected Mplayer. Never below 1, which the menu needs to show the list. */
     if (gn_providers_hidden && g_eax > (uint32_t)gn_providers_hidden) g_eax -= gn_providers_hidden;
 }
+/* Update scripts written for RENDER's 30 ms update tick. RENDER runs an object's update script by posting
+   message 0x15 to RtRunMsg (0x10128DA7: +2 script, +9 argc 2, +0x0A object id = L0, +0x0E ms since its last
+   update = L1), synchronously. Script 2199 flies an ejecting pilot (2241 -> 2196 installs it): every run it
+   moves the pilot +6 in x and z and turns the player's camera pitch by +-600 (and counts G1781 down), while
+   only the 2 s flight time is counted in ms. At GNOME_FRAME_MS 15/7 it ran 2-4x per 30 ms, so the pilot flew
+   2-4x as far (out of the play area) and the camera tumbled 2-4x as far (measured mission 1-4: 62 runs at the
+   original 30 ms, 150 at "120"). Such a script keeps its own 30 ms tick: a run less than 31 ms after its last
+   is held, and the next one gets all the elapsed time, as RENDER's due test (last + 30 < now, 0x101299B4)
+   gave it in 1997. At 30 ms (and in network games) every run is already >= 31 ms apart: nothing changes. */
+#define GN_TICK_MS 30u
+/* 2199 eject flight; 1742/1743 and 4398/4399 open/close animations that step a model one frame (property 14)
+   per run, which played up to 4x fast at "120". */
+static const uint32_t gn_tick_scripts[] = { 2199, 1742, 1743, 4398, 4399 };
+static struct { uint32_t object, elapsed; DWORD seen; } gn_tick[16];
+static int gn_tick_hold(uint32_t message) {
+    if (!message || MEM8(message + 9) != 2) return 0;
+    uint32_t script = MEM32(message + 2), object = MEM32(message + 0x0A), ms = MEM32(message + 0x0E);
+    int listed = 0;
+    for (unsigned i = 0; i < sizeof gn_tick_scripts / sizeof *gn_tick_scripts; i++) if (gn_tick_scripts[i] == script) listed = 1;
+    if (!listed) return 0;
+    DWORD now = timeGetTime(); int slot = -1, oldest = 0;
+    for (int i = 0; i < 16; i++) {
+        if (gn_tick[i].object == object && now - gn_tick[i].seen < 1000) { slot = i; break; }
+        if (gn_tick[i].seen < gn_tick[oldest].seen || !gn_tick[i].object) oldest = i;
+    }
+    if (slot < 0) { slot = oldest; gn_tick[slot].object = object; gn_tick[slot].elapsed = 0; }   /* a new flight */
+    gn_tick[slot].seen = now;
+    gn_tick[slot].elapsed += ms;
+    if (gn_tick[slot].elapsed <= GN_TICK_MS) return 1;
+    MEM32(message + 0x0E) = gn_tick[slot].elapsed > 250 ? 250 : gn_tick[slot].elapsed;   /* RENDER's own clamp (0x10128FF7) */
+    gn_tick[slot].elapsed = 0;
+    return 0;
+}
 static void gn_run_msg(void) {
     uint32_t message = MEM32(g_esp + 8);
+    if (gn_tick_hold(message)) { g_eax = 0; g_esp += 4; return; }   /* not due yet; cdecl: pop the return address only */
     if (gn_listing_providers && getenv("GNOME_NETTRACE")) fprintf(stderr, "[providers] RtRunMsg(%08X, %08X) +2=%08X +9=%02X +A=%08X arg=%08X\n", MEM32(g_esp + 4), message,
         message ? MEM32(message + 2) : 0, message ? MEM8(message + 9) : 0, message ? MEM32(message + 0x0A) : 0, gn_provider_arg);
     if (gn_listing_providers && message && MEM32(message + 2) == gn_provider_arg && MEM8(message + 9) == 2 && MEM32(message + 0x0A) == 0) {

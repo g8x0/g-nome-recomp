@@ -174,6 +174,9 @@ def main():
     cmd = [os.environ.get('GNOME_PROBE_EXE') or str(root / 'build/native-ninja/GNomeNative.exe'), '--game-dir', str(root / '.local/native-original'),
            '--map-dir', str(root / '.local/rebased'), '--evidence', str(evidence), *sys.argv[3:]]
     env = os.environ.copy(); env.setdefault('GNOME_USER_DATA', str(output / 'profile'))
+    # Test runs are silent unless asked (PCRECOMP_MUTE=0 to hear one): the game no longer leaves its mixer level
+    # at 0 between runs, so an unmuted test plays aloud on the owner's speakers.
+    if not env.get('PCRECOMP_MUTE'): env['PCRECOMP_MUTE'] = '1'
     log, shots = [], []
     end = max((s[0] for s in steps), default=0) + 5
     end = next((s[0] for s in steps if s[1] == 'end'), end)
