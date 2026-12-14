@@ -39,3 +39,21 @@ for path in (root / 'generated/netgn_r32').glob('recomp_*.c'):
     text = text.replace('RECOMP_CALL(sub_10207516);', 'RECOMP_CALL(gn_mplayer_gone);')
     path.write_text('void gn_mplayer_gone(void);\n' + text)
     print('Removed the Mplayer.com launch:', path.name)
+# Every script the VM runs goes through ExecScript, called from one place in RunScript 0x1001FCFE
+# (GNOME_TRACE_SCRIPTS=<ids>, native/timertrace.c).
+for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_1001FDC6);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_1001FDC6);', 'RECOMP_CALL(gnome_exec_script);')
+    path.write_text('void gnome_exec_script(void);\n' + text)
+    print('Installed script boundary:', path.name)
+# Script texts are drawn through 0x10020C60; while the screen is faded it draws them against the
+# unfaded palette (native/graphics.c gnome_text_render).
+for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_10020C60);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_10020C60);', 'RECOMP_CALL(gnome_text_render);')
+    path.write_text('void gnome_text_render(void);\n' + text)
+    print('Installed text boundary:', path.name)

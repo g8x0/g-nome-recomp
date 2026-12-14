@@ -416,6 +416,29 @@ static int WINAPI game_getdibits(HDC dc,HBITMAP bm,UINT start,UINT lines,void *b
     if(evidence&&g_cur_func>=0x10500000&&g_cur_func<0x10900000&&calls++<60)fprintf(stderr,"[texture-getdibits] fn=%08X source=%ldx%ldx%u requested=%ldx%ldx%u start=%u lines=%u bits=%p usage=%u\n",g_cur_func,source.bmWidth,source.bmHeight,source.bmBitsPixel,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,info?info->bmiHeader.biBitCount:0,start,lines,bits,usage);
     return GetDIBits(dc,bm,start,lines,bits,info,usage);
 }
+/* Script texts (type 21: the IFF code, kill messages, briefing lines) are drawn with DrawText in
+   PALETTEINDEX colours on a bitmap compatible with the screen, then read back as palette indices
+   with GetDIBits (RTLIB32 0x10020C60). On the 8-bit displays of 1997 that bitmap held the indices
+   themselves, so a text drawn while the screen was faded out came back with its own colours. On a
+   true-colour display both steps go through the palette's current RGB, and mid-fade every entry is
+   black: the text came back as index 0, transparent, and stayed invisible until it was drawn again.
+   Mission start sets the IFF code during the load fade, so the code was blank until dialled.
+   RTLIB32 keeps the palette it is fading toward at rt+0x31AF (PALETTEENTRY[256]); the text is drawn
+   against that, and the faded entries are put back afterwards. Reached through tools/patch_lift.py. */
+void sub_10020C60(void);
+void gnome_text_render(void){
+    uint32_t rt=MEM32(0x10054788u);HDC dc=rt?(HDC)(uintptr_t)MEM32(rt+0xBC4u):NULL;
+    HPALETTE pal=dc?GetCurrentObject(dc,OBJ_PAL):NULL;PALETTEENTRY now[256],full[256];UINT n=pal?GetPaletteEntries(pal,0,256,now):0;
+    int swap=0;
+    if(n==256){unsigned lit=0,differ=0;
+        for(int i=0;i<256;i++){uint32_t v=MEM32(rt+0x31AFu+4u*i);full[i].peRed=(BYTE)v;full[i].peGreen=(BYTE)(v>>8);full[i].peBlue=(BYTE)(v>>16);full[i].peFlags=now[i].peFlags;
+            if(v&0xFFFFFF)lit++;if(memcmp(&full[i],&now[i],3))differ++;}
+        swap=lit>16&&differ;                                        /* only while faded, and only to a real palette */
+    }
+    if(swap)SetPaletteEntries(pal,0,256,full);
+    sub_10020C60();
+    if(swap)SetPaletteEntries(pal,0,256,now);
+}
 static LONG WINAPI game_getbitmapbits(HBITMAP bm,LONG bytes,void *bits) {
     static unsigned calls;BITMAP source={0};GetObject(bm,sizeof source,&source);
     if(evidence&&calls++<30)fprintf(stderr,"[texture-getbitmapbits] fn=%08X source=%ldx%ldx%u bytes=%ld\n",g_cur_func,source.bmWidth,source.bmHeight,source.bmBitsPixel,bytes);

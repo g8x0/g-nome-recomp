@@ -54,6 +54,8 @@ static void service(void) {
     {int presented=gnome_graphics_flush();if(!presented)Sleep(1);pacing(presented,!presented);}
     gnome_capture_scene();
     {extern void gnome_window_service(void);gnome_window_service();}
+    {extern void gnome_timertrace_tick(void);gnome_timertrace_tick();{extern void gnome_texttrace_tick(void);gnome_texttrace_tick();}}   /* timertrace.c: GNOME_TRACE_TIMERS=1 */
+    {extern void gnome_test_kill_tick(void);gnome_test_kill_tick();}     /* timertrace.c: GNOME_TEST_KILL=seconds (tests) */
     menu_ambience();
     if(getenv("GNOME_NATIVE_PROBE") && ++calls%100000==0){uint32_t rt=MEM32(0x10054788);fprintf(stderr,"[service] calls=%u active=%u paused=%u render_state=%d\n",calls,rt?MEM8(rt+0x94D5):0,rt?MEM8(rt+0x94D0):0,(int)(int16_t)MEM16(0x1013CF40));}
 }
@@ -292,6 +294,7 @@ recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x102029CBu) return gn_dp_deinit;                   /* NETGN's DPDeInit and RENDER's DSPlayWave: menu_ambience */
     if (va == 0x1011FD0Cu) return gn_play_wave;
     if (va == 0x1010C631u && gnome_mouselook_on()) return gn_check_action;   /* RENDER's CheckActionState: mouselook.c */
+    {extern recomp_func_t gnome_test_kill_lookup(uint32_t);recomp_func_t t=gnome_test_kill_lookup(va);if(t)return t;}   /* timertrace.c: tests only */
     recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va);
 }
 /* recomp_types.h's recomp_is_import: an indirect call to anything outside the
