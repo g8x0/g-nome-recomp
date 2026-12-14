@@ -32,13 +32,15 @@ internal static class Online
         return code;
     }
 
-    internal static void ShowCode(IWin32Window? owner)
+    internal static void ShowCode(IWin32Window? owner, bool test = false)
     {
         var code = HostCode();
         for (;;)
         {
             try { Clipboard.SetText(code); } catch (System.Runtime.InteropServices.ExternalException) { }
-            var done = new TaskDialogButton("Done");
+            // A task dialog shows its custom buttons either all as push buttons or all as command links
+            // ("Cannot show both custom buttons and command links"): Close is a standard button.
+            var done = TaskDialogButton.Close;
             var renew = new TaskDialogCommandLinkButton("Make a new code", "Only if someone you don't want keeps joining. Friends will need the new one.");
             var page = new TaskDialogPage
             {
@@ -52,6 +54,7 @@ internal static class Online
                 DefaultButton = done,
                 AllowCancel = true,
             };
+            if (test) page.Created += (_, _) => done.PerformClick();   // --online-code-test: opens and closes by itself
             var picked = owner is null ? TaskDialog.ShowDialog(page) : TaskDialog.ShowDialog(owner, page);
             if (picked != renew) return;
             code = HostCode(renew: true);

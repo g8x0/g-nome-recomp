@@ -22,6 +22,7 @@ internal static class Program
                 Console.WriteLine(JsonSerializer.Serialize(stamp));Console.WriteLine("library: "+DiscLibrary.Ensure());return 0;}
             if(setupFrom>=0)return 2;
             if(args.Contains("--update-test"))return Updater.Test(new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)));   /* tests: GNOME_UPDATE_FEED, no dialogs */
+            if(Array.IndexOf(args,"--online-code-test")>=0){Application.EnableVisualStyles();Online.ShowCode(null,test:true);Console.WriteLine("online code dialog: ok");return 0;}   /* tests */
             if(Array.IndexOf(args,"--host-info")>=0){Console.WriteLine("lan: "+string.Join(", ",Hosting.LanAddresses()));Console.WriteLine("firewall 47700: "+Firewall.Allowed(47700));return 0;}   /* tests */
             var firewall=Array.IndexOf(args,"--firewall");   /* elevated by Tools > Allow multiplayer through Windows Firewall */
             if(firewall>=0&&firewall+1<args.Length)return Firewall.Apply(int.TryParse(args[firewall+1],out var fwPort)?fwPort:0);
