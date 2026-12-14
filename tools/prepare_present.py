@@ -134,6 +134,51 @@ text=text.replace(needle,'    ID3D11DeviceContext_ClearRenderTargetView(G.ctx, G
 needle='    if (G.shot_due) {   /* before the swap'
 if text.count(needle)!=1:raise RuntimeError('Review gpu3d_present before building.')
 text=text.replace(needle,'    if (blur) blur_capture(); else blur_ok = 0;\n'+needle)
+# Hardware 3D lighting (native/gpu3d_light.c: shadows, glow, per-pixel fog, ambient occlusion; GNOME_SHADOWS,
+# GNOME_GLOW, GNOME_FOG, GNOME_SSAO). Every 3D draw also writes the view depth and the world normal + class into
+# two more targets; at the present one pass lights the 3D on its way to the picture. The module is compiled here,
+# inside gpu3d.c, because it works on gpu3d's own device, targets and shaders.
+for old,new in [
+    ('#define RELEASE(p, kind) do { if (p) { kind##_Release(p); (p) = NULL; } } while (0)\n',
+     '#define RELEASE(p, kind) do { if (p) { kind##_Release(p); (p) = NULL; } } while (0)\n'
+     'static void light_targets_for(int w, int h, int ms);\nstatic void light_release_targets(void);\n'),
+    ('"  float2 t2 : TEXCOORD2; noperspective float2 ta2 : TEXCOORD3;\\n"\n',
+     '"  float2 t2 : TEXCOORD2; noperspective float2 ta2 : TEXCOORD3;\\n"\n"  float vz : TEXCOORD4;\\n"\n'),
+    ('"  o.c = i.c; o.s = i.s; o.cf = i.c;', '"  o.vz = w;\\n"\n"  o.c = i.c; o.s = i.s; o.cf = i.c;'),
+    ('"float4 ps_tl(VO i) : SV_Target {\\n"', '"float4 ps_tl_c(VO i) {\\n"'),
+    ('"  return c;\\n"\n"}\\n";',
+     '"  return c;\\n"\n"}\\n"\n'
+     '"cbuffer LR : register(b2) { float4 lr0, lr1, lr2, lrc; };\\n"\n'
+     '"struct PO { float4 c : SV_Target0; float z : SV_Target1; float4 n : SV_Target2; };\\n"\n'
+     '"PO ps_tl(VO i) {\\n"\n'                                    # the world normal before any discard
+     '"  PO o; float3 P = i.vz * (i.p.x * lr0.xyz + i.p.y * lr1.xyz + lr2.xyz);\\n"\n'
+     '"  float3 n = cross(ddy(P), ddx(P)); float l = length(n); n = l > 1e-20 ? n / l : float3(0, 1, 0);\\n"\n'
+     '"  if (dot(n, P) > 0) n = -n;\\n"\n'
+     '"  o.c = ps_tl_c(i); o.z = (spad & 4) ? -i.vz : i.vz; o.n = float4(n * 0.5 + 0.5, (spad & 3) / 3.0);\\n"\n'
+     '"  return o;\\n"\n"}\\n";'),
+    ('cb.persp = st->perspective, cb.pad = 0;', 'cb.persp = st->perspective, cb.pad = L.cls;'),
+    ('    ID3D11DeviceContext_OMSetRenderTargets(G.ctx, 1, &G.rtv3d, G.dsv3d);\n', '    light_bind();\n'),
+    ('        r->RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;\n',
+     '        r->RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;\n'
+     '        bd.IndependentBlendEnable = TRUE;   /* the lighting targets: written by opaque draws only */\n'
+     '        bd.RenderTarget[1].RenderTargetWriteMask = bd.RenderTarget[2].RenderTargetWriteMask = on ? 0 : D3D11_COLOR_WRITE_ENABLE_ALL;\n'),
+    ('D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0, 0 };\n    ID3D11Device_CreateTexture2D(G.dev, &td, NULL, &G.t3d);',
+     'D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0, 0 };\n    ID3D11Device_CreateTexture2D(G.dev, &td, NULL, &G.t3d);'),
+    ('        td.BindFlags = 0;\n        ID3D11Device_CreateTexture2D(G.dev, &td, NULL, &G.t3d_res);',
+     '        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;\n        ID3D11Device_CreateTexture2D(G.dev, &td, NULL, &G.t3d_res);'),
+    ('    G.w3d = w, G.h3d = h, G.ms3d = ms;\n}', '    G.w3d = w, G.h3d = h, G.ms3d = ms;\n    light_targets_for(w, h, ms);\n}'),
+    ('    G.w3d = G.h3d = 0;\n}', '    G.w3d = G.h3d = 0;\n    light_release_targets();\n}'),
+    ('    ID3D11DeviceContext_ClearDepthStencilView(G.ctx, G.dsv3d, D3D11_CLEAR_DEPTH, 1.0f, 0);\n    if (under',
+     '    ID3D11DeviceContext_ClearDepthStencilView(G.ctx, G.dsv3d, D3D11_CLEAR_DEPTH, 1.0f, 0);\n    light_begin();\n    if (under'),
+    ('/* ---- the 3D ---', '#include "'+(root/'native/gpu3d_light.c').as_posix()+'"\n\n/* ---- the 3D ---'),
+    ('        ID3D11DeviceContext_OMSetRenderTargets(G.ctx, 0, NULL, NULL);\n        ID3D11DeviceContext_CopySubresourceRegion(G.ctx, (ID3D11Resource*)G.bb, 0, G.r3d.left, G.r3d.top, 0,\n                                                  (ID3D11Resource*)src, 0, NULL);\n',
+     '        if (!light_post(src)) {\n'
+     '        ID3D11DeviceContext_OMSetRenderTargets(G.ctx, 0, NULL, NULL);\n        ID3D11DeviceContext_CopySubresourceRegion(G.ctx, (ID3D11Resource*)G.bb, 0, G.r3d.left, G.r3d.top, 0,\n                                                  (ID3D11Resource*)src, 0, NULL);\n'
+     '        }\n'),
+    ('    G.began = 0;\n    {   /* a lost device', '    G.began = 0;\n    L.armed = L.frame_on = 0;\n    {   /* a lost device'),
+]:
+    if text.count(old)!=1:raise RuntimeError('Review gpu3d before building (lighting): '+old[:60])
+    text=text.replace(old,new)
 text=text.replace('#include "gpu3d.h"','#include "'+(root/'.tools/pcrecomp/runtime/gpu3d/gpu3d.h').as_posix()+'"')
 out=root/'build/gpu3d.c'
 if not out.exists() or out.read_text()!=text:out.write_text(text)

@@ -87,7 +87,8 @@ static int button(int left) {
 void gn_check_action(void) {
     uint32_t table = MEM32(g_esp + 8), action = MEM32(g_esp + 16);
     sub_1010C631();
-    if (!on || table != 2544 || (int32_t)g_eax == -1) return;
+    extern int gnome_freecam_active(void);
+    if (!on || table != 2544 || (int32_t)g_eax == -1 || gnome_freecam_active()) return;   /* nothing while watching (freecam.c) */
     if (action == 5 || action == 6 || action == 0 || action == 1) play_until = timeGetTime() + 300;
     if (!active) return;
     int held = 0;
@@ -113,6 +114,8 @@ void gn_check_action(void) {
 }
 
 static void add_motion(LONG dx, LONG dy) {
+    extern int gnome_freecam_mouse(LONG dx, LONG dy);
+    if (gnome_freecam_mouse(dx, dy)) return;          /* photo mode / spectator: the camera has the mouse */
     if (!active) return;
     InterlockedExchangeAdd(&ax_x.counts, dx);
     InterlockedExchangeAdd(&ax_y.counts, invert ? -dy : dy);

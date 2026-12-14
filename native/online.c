@@ -12,7 +12,13 @@
    - Hosting (GNOME_ONLINE=host:CODE): for each joiner the relay names, this bridge asks the host
      game's own UDP port on 127.0.0.1 and opens one TCP connection to it, and passes bytes both ways.
    GNOME_ONLINE_RELAY is the relay's base address (wss://... or ws://... for local tests).
-   Frames: joiner <-> relay [type][payload], host <-> relay [type][peer][payload]. */
+   Frames: joiner <-> relay [type][payload], host <-> relay [type][peer][payload].
+
+   Public game list (GNOME_LIST=1, hosting only): while this copy hosts a network game (its lobby or
+   the match), the bridge sends the relay a TEXT frame with what gamelist.c reads from the game
+   (name, map, mode, players, version, password; never an address) when it changes, at most every
+   6 s, and at least every 30 s so the relay's 90 s expiry keeps it. Back in the menus it sends
+   {"t":"unlist"}. The relay answers {"t":"listed","id":...} (logged). */
 #define WIN32_LEAN_AND_MEAN
 #define _CRT_SECURE_NO_WARNINGS
 #include <winsock2.h>
@@ -56,6 +62,12 @@ static void ws_send(int type, int peer, const void *data, DWORD n) {
     LeaveCriticalSection(&send_lock);
 }
 
+static void ws_send_text(const char *text) {
+    EnterCriticalSection(&send_lock);
+    if (g_ws && WinHttpWebSocketSend(g_ws, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID)text, (DWORD)strlen(text)) == NO_ERROR) InterlockedIncrement(&sent_frames);
+    LeaveCriticalSection(&send_lock);
+}
+
 /* Opens relay + "/room/CODE/<role>". Returns the WebSocket, or NULL with *status the HTTP answer (0: no connection). */
 static HINTERNET ws_open(const char *role, DWORD *status) {
     *status = 0;
@@ -83,7 +95,7 @@ static HINTERNET ws_open(const char *role, DWORD *status) {
     return ws;
 }
 
-/* One whole binary message into buf. 1: got one, 0: skip (text), -1: the connection ended. */
+/* One whole message into buf. 1: binary, 2: text, -1: the connection ended. */
 static int ws_recv(HINTERNET ws, uint8_t *buf, DWORD cap, DWORD *len) {
     DWORD got = 0;
     for (;;) {
@@ -92,7 +104,7 @@ static int ws_recv(HINTERNET ws, uint8_t *buf, DWORD cap, DWORD *len) {
         got += n;
         switch (t) {
         case WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE: *len = got; return 1;
-        case WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE: return 0;
+        case WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE: *len = got; return 2;
         case WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE: case WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE: break;
         default: return -1;   /* close */
         }
@@ -230,6 +242,41 @@ static void join_frame(const uint8_t *f, DWORD n) {
     }
 }
 
+/* ---- the public game list (hosting with GNOME_LIST=1) ---- */
+
+int gnome_gamelist_json(char *out, size_t size);   /* gamelist.c */
+static volatile LONG list_reset;                      /* set on each new relay connection: send the listing again */
+
+static DWORD WINAPI lister(LPVOID unused) {
+    (void)unused;
+    static char sent[1024], now[1024];
+    DWORD at = 0; int listed = 0;
+    for (;; Sleep(1000)) {
+        if (InterlockedExchange(&list_reset, 0)) { sent[0] = 0; listed = 0; }
+        if (!g_ws) continue;
+        DWORD t = GetTickCount();
+        if (gnome_gamelist_json(now, sizeof now)) {
+            if ((strcmp(now, sent) && t - at >= 6000) || t - at >= 30000 || !listed) {
+                ws_send_text(now); strcpy(sent, now); at = t; listed = 1;
+            }
+        } else if (listed) {
+            ws_send_text("{\"t\":\"unlist\"}"); sent[0] = 0; listed = 0;
+            LOG("taken off the public game list\n");
+        }
+    }
+}
+
+static void relay_text(const char *t) {
+    static char last[32];
+    const char *id = strstr(t, "\"listed\"") ? strstr(t, "\"id\":\"") : NULL;
+    if (id) {
+        char v[32]; int k = 0;
+        for (id += 6; *id && *id != '"' && k < 31; id++) v[k++] = *id;
+        v[k] = 0;
+        if (strcmp(v, last)) { strcpy(last, v); LOG("listed on the public game list (%s)\n", v); }
+    } else if (strstr(t, "\"list-error\"")) LOG("the public game list refused this game: %.200s\n", t);
+}
+
 /* ---- the relay connection, kept up for the whole run ---- */
 
 static DWORD WINAPI keepalive(LPVOID unused) {   /* the relay drops connections that say nothing for a while */
@@ -253,12 +300,14 @@ static DWORD WINAPI relay_loop(LPVOID unused) {
         }
         last_status = 1;
         EnterCriticalSection(&send_lock); g_ws = ws; LeaveCriticalSection(&send_lock);
+        InterlockedExchange(&list_reset, 1);
         if (hosting) LOG("%s online game %s: players join with that code\n", connected_once ? "reconnected the" : "hosting the", code);
         else LOG("%s the relay for game %s\n", connected_once ? "reconnected to" : "connected to", code);
         connected_once = 1;
         for (;;) {
             DWORD n; int r = ws_recv(ws, buf, sizeof buf, &n);
             if (r < 0) break;
+            if (r == 2) { if (hosting && n < sizeof buf) { buf[n] = 0; relay_text((const char *)buf); } continue; }
             if (r == 0 || n == 0) continue;
             InterlockedIncrement(&got_frames);
             if (hosting) host_frame(buf, n); else join_frame(buf, n);
@@ -311,4 +360,6 @@ void gnome_online_init(void) {
     }
     CloseHandle(CreateThread(NULL, 0, relay_loop, NULL, 0, NULL));
     CloseHandle(CreateThread(NULL, 0, keepalive, NULL, 0, NULL));
+    const char *list = getenv("GNOME_LIST");
+    if (hosting && list && *list == '1') { CloseHandle(CreateThread(NULL, 0, lister, NULL, 0, NULL)); LOG("this game goes on the public game list while it hosts\n"); }
 }

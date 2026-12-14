@@ -12,13 +12,16 @@ void gnome_probe_capture(unsigned step);
 static int probe_mode;
 int gnome_pad_held(int vk);int gnome_pad_pressed(int vk);int gnome_gamepad_active(void);
 int gnome_playtest_active(void);int gnome_playtest_message(const MSG *m);SHORT gnome_playtest_key(int vk,SHORT v,int async);
+int gnome_freecam_blocks_key(int vk);int gnome_freecam_message(const MSG *m);int gnome_freecam_enabled(void);
 static SHORT WINAPI probe_key(int key) {
+    if(gnome_freecam_blocks_key(key))return 0;   /* photo mode / spectator: the game holds nothing (freecam.c) */
     SHORT v=probe_mode?(key>=0&&key<256&&held[key]?(SHORT)0x8000:0):GetKeyState(key);
     if(gnome_pad_held(key))v=(SHORT)(v|0x8000);
     return gnome_playtest_key(key,v,0);
 }
 static SHORT WINAPI probe_async_key(int key) {
     SHORT v;
+    if(gnome_freecam_blocks_key(key)){if(probe_mode&&key>=0&&key<256)pressed[key]=0;return 0;}
     if(probe_mode){if(key<0||key>=256)return 0;v=(held[key]?0x8000:0)|pressed[key];pressed[key]=0;}
     else v=GetAsyncKeyState(key);
     if(gnome_pad_held(key))v|=(SHORT)0x8000;
@@ -29,13 +32,15 @@ int gnome_probe_isolated(void){return probe_mode;}
 /* A key or mouse button the player holds: the probe's held keys in an isolated test, else the
    keyboard and mouse themselves (not the gamepad's keys). */
 int gnome_key_physical(int vk){if(vk<0||vk>=256)return 0;return probe_mode?held[vk]!=0:(GetAsyncKeyState(vk)&0x8000)!=0;}
+int gnome_replay_active(void);int gnome_replay_message(const MSG *m);
 int gnome_mouselook_on(void);int gnome_mouselook_message(MSG *m);
 static LRESULT WINAPI probe_dispatch(const MSG *message) {
     if(gnome_playtest_message(message))return 0;
+    if(gnome_replay_message(message))return 0;   /* replay.c: Space skips a kill-cam */
+    if(probe_mode&&message&&message->message==WM_APP+0x47&&message->wParam<256){unsigned key=(unsigned)message->wParam;held[key]=message->lParam!=0;if(held[key])pressed[key]=1;return 0;}
+    if(probe_mode&&message&&message->message==WM_APP+0x48){gnome_probe_capture((unsigned)message->wParam);return 0;}
+    if(gnome_freecam_message(message))return 0;   /* F7/F8 and everything while watching (freecam.c) */
     MSG copy;if(message&&gnome_mouselook_on()){copy=*message;if(gnome_mouselook_message(&copy))return 0;message=&copy;}
-    if(!probe_mode)return DispatchMessageA(message);
-    if(message&&message->message==WM_APP+0x47&&message->wParam<256){unsigned key=(unsigned)message->wParam;held[key]=message->lParam!=0;if(held[key])pressed[key]=1;return 0;}
-    if(message&&message->message==WM_APP+0x48){gnome_probe_capture((unsigned)message->wParam);return 0;}
     return DispatchMessageA(message);
 }
 /* GNOME_TRACE_JOY=1: pass the winmm joystick calls through and log each one
@@ -54,6 +59,6 @@ void gnome_probe_input_init(void) {
        native32_redirect("joyGetPos",joy_trace_pos);native32_redirect("joyGetPosEx",joy_trace_posex);
        native32_redirect("joyGetDevCapsA",joy_trace_caps);native32_redirect("joySetCapture",joy_trace_capture);fprintf(stderr,"[joy] tracing winmm joystick calls\n");}}
     const char *mode=getenv("GNOME_NATIVE_PROBE");probe_mode=mode&&!strcmp(mode,"isolated");
-    if(probe_mode||gnome_gamepad_active()||gnome_playtest_active()){native32_redirect("GetKeyState",probe_key);native32_redirect("GetAsyncKeyState",probe_async_key);}
-    if(probe_mode||gnome_playtest_active()||gnome_mouselook_on())native32_redirect("DispatchMessageA",probe_dispatch);
+    if(probe_mode||gnome_gamepad_active()||gnome_playtest_active()||gnome_freecam_enabled()){native32_redirect("GetKeyState",probe_key);native32_redirect("GetAsyncKeyState",probe_async_key);}
+    if(probe_mode||gnome_playtest_active()||gnome_mouselook_on()||gnome_freecam_enabled()||gnome_replay_active())native32_redirect("DispatchMessageA",probe_dispatch);
 }

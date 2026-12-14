@@ -126,9 +126,11 @@ def run_one(index, name, out, a):
         if a.pack:
             # The pack is linked in (a junction, nothing copied): from the start, or with --swap while playing,
             # where the game reloads it on its own; shots before the swap are plain, after it modded.
-            for kind in ('Models', 'Textures', 'Art'):
+            for kind in ('Models', 'Textures', 'Art', 'Maps'):
                 src = Path(a.pack) / kind / 'Replace'
                 if src.is_dir(): (ud / kind / 'Replace').mkdir(parents=True, exist_ok=True); links.append((src, ud / kind / 'Replace' / 'pack'))
+                elif kind == 'Maps' and (Path(a.pack) / kind).is_dir():          # a Mod browser install: Maps\<mod>
+                    (ud / kind).mkdir(parents=True, exist_ok=True); links.append((Path(a.pack) / kind, ud / kind / 'pack'))
             if not a.swap:
                 for src, dst in links: junction(dst, src)
     proc = subprocess.Popen([sys.executable, str(ROOT / 'tools/hidden_run.py'), '--output', str(folder / 'run'),

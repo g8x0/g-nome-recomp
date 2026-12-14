@@ -269,6 +269,7 @@ static void koth_test(uint32_t nfp, int32_t now) {
 }
 
 static int board_up;                                               /* the scoreboard is in the kill-message box */
+int gnome_scoreboard_up(void) { return board_up; }                 /* modes.c leaves the box alone meanwhile */
 
 void gnome_koth_tick(void) {
     static int on = -1, shown;
@@ -426,6 +427,7 @@ void gnome_board_paint(uint32_t obj, uint8_t *bits, int w, int h, int stride, in
 }
 
 typedef struct { int32_t id, kills, deaths; char name[32]; } row_t;
+static char spec_board[512]; static int32_t spec_ids[8]; static char spec_names[8][32]; static int spec_n;
 static int build_board(uint32_t nfp, char *out, size_t size, int *lines) {
     row_t r[16]; int n = 0, rows = (int)G(2240);
     for (int i = 0; i < rows && i < 16; i++) {
@@ -455,7 +457,29 @@ static int build_board(uint32_t nfp, char *out, size_t size, int *lines) {
     else at += _snprintf(out + at, size - at, "\nNo frag limit");
     (*lines)++;
     out[at < size ? at : size - 1] = 0;
+    spec_n = 0;                                                    /* the spectator's names (freecam.c) */
+    for (int i = 0; i < n && i < 8; i++) { spec_ids[i] = r[i].id; memcpy(spec_names[i], r[i].name, sizeof spec_names[i]); spec_n++; }
     return n;
+}
+
+/* The spectator's big scoreboard (freecam.c): the same table, rebuilt twice a second between frames while
+   someone watches with it shown, and the players' names for "SPECTATING <name>". */
+void gnome_spectate_board_tick(void) {
+    extern int gnome_freecam_wants_board(void), gnome_freecam_active(void);
+    static DWORD next;
+    if (!RT() || !G(982) || !gnome_freecam_active() || (int16_t)MEM16(0x1013CF40u) != 1) return;
+    DWORD now = GetTickCount();
+    if ((int32_t)(now - next) < 0) return;
+    next = now + 500;
+    saved_t s; save(&s); stack_top = s.esp;
+    uint32_t nfp = frame(0); int lines;
+    build_board(nfp, spec_board, sizeof spec_board, &lines);
+    restore(&s);
+}
+const char *gnome_spectate_board(void) { return spec_board; }
+int gnome_spectate_name(int32_t id, char *out, size_t size) {
+    for (int i = 0; i < spec_n; i++) if (spec_ids[i] == id) { _snprintf(out, size, "%s", spec_names[i]); out[size - 1] = 0; return 1; }
+    return 0;
 }
 
 void gnome_scoreboard_tick(void) {

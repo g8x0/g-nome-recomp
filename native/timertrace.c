@@ -58,6 +58,7 @@ void gnome_timertrace_tick(void) {
     { extern void gnome_koth_tick(void); gnome_koth_tick(); }   /* killfeed.c: King of the Hill hold timer */
     { extern void gnome_scoreboard_tick(void); gnome_scoreboard_tick(); }   /* killfeed.c: scoreboard while F6 is held */
     { extern void gnome_pilothud_tick(void); gnome_pilothud_tick(); }   /* pilothud.c: health of the pilot on foot */
+    { extern void gnome_modes_tick(void); gnome_modes_tick(); }   /* modes.c: multiplayer game modes */
     if (on < 0) { const char *e = getenv("GNOME_TRACE_TIMERS"); on = e ? (atoi(e) ? 2 : 0) : 1; }
     if (!on) return;
     int16_t state = (int16_t)MEM16(0x1013CF40u);
@@ -227,7 +228,12 @@ void gnome_exec_script(void) {
             last_sid = sid; last_unit = unit;
         }
     }
+    { extern void gnome_mapmod_enter(uint32_t); gnome_mapmod_enter(sid); }       /* mapmod.c: new network maps (before coop.c, which may take G2118) */
+    /* coop.c: co-op campaign. A joiner skips the mission-ending scripts the host decides (ExecScript is
+       stdcall: pop the return address and the id, return 1 as a script that ran). */
+    { extern int gnome_coop_enter(uint32_t); if (gnome_coop_enter(sid)) { if (dt_fixed && RT()) G(1812) = dt_saved; g_esp += 8; g_eax = 1; return; } }
     { extern void gnome_fraglimit_enter(uint32_t); gnome_fraglimit_enter(sid); }   /* fraglimit.c: frag limit 1..20 */
+    { extern uint32_t gnome_modes_enter(uint32_t); uint32_t sub = gnome_modes_enter(sid); if (sub) MEM32(g_esp + 4) = sub; }   /* modes.c: may run another script instead */
     int kill = gnome_killfeed_enter(sid);
     /* Network lobby, joiner's TEAM column (a 1997 script bug). Lobby setup 7711 picks the team mode
        from this copy's own G1982 (deathmatch) / G1983 (team play): both -> 5 values, deathmatch
@@ -242,11 +248,14 @@ void gnome_exec_script(void) {
     extern int gnome_smartai_enter(uint32_t); extern void gnome_smartai_leave(uint32_t, int);   /* smartai.c */
     int smart = gnome_smartai_enter(sid);
     sub_1001FDC6();
+    uint32_t ret = g_eax;
     gnome_smartai_leave(sid, smart);
     if (lobby && RT() && !G(2349)) { G(1982) = dm; G(1983) = tp; }
     if (dt_fixed && RT()) G(1812) = dt_saved;
     if (kill) gnome_killfeed_leave();
+    { extern void gnome_modes_leave(uint32_t); gnome_modes_leave(sid); }   /* modes.c */
     if (sid == 1965) { extern void gnome_recentre_untrack(void); gnome_recentre_untrack(); }   /* killfeed.c */
+    { extern void gnome_coop_leave(uint32_t, uint32_t); gnome_coop_leave(sid, ret); g_eax = ret; }   /* coop.c */
     { extern void gnome_texttrace_tick(void); gnome_texttrace_tick(); }
 }
 

@@ -72,6 +72,11 @@ void gnome_widescreen_begin(uint32_t camera) {
     static float said; if (k != said) { said = k; fprintf(stderr, "[widescreen] Hor+ x%.3f, height x%.3f\n", k, ky); }
 }
 
+/* The view window the game itself set (freecam.c sizes its whole-screen view from it). */
+void gnome_widescreen_game_window(uint32_t camera, uint32_t *w, uint32_t *h) {
+    *w = MEM32(camera + 0x84); *h = MEM32(camera + 0x88);
+    if (camera == wide_camera && widened && *w == widened && *h == widened_y) { *w = original; *h = original_y; }
+}
 float gnome_widescreen_k(void) { return scene_k; }
 float gnome_widescreen_ky(void) { return scene_ky; }
 

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>G-Nome Map Editor: the 5-minute guide</title>
+<style>
+  :root { --ink: #0f1311; --panel: #161c19; --line: #26302b; --text: #d9e4dc; --dim: #8a9a90; --hud: #7dff6a; --cool: #9fe0ff; --warn: #ffd23c;
+          font: 16px/1.55 "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--ink); }
+  body { margin: 0; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; align-items: center; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header b { color: var(--hud); letter-spacing: .08em; text-transform: uppercase; font-size: 14px; }
+  header nav { display: flex; gap: 12px; flex-wrap: wrap; font-size: 13px; flex: 1; }
+  a { color: var(--cool); }
+  .launch { background: #234a1f; border: 1px solid #3f7b36; color: #eaffe4; font-weight: 600; padding: 7px 14px; border-radius: 4px; text-decoration: none; white-space: nowrap; }
+  .launch:hover { border-color: var(--hud); }
+  main { max-width: 960px; margin: 0 auto; padding: 10px 20px 60px; }
+  h1 { font-size: 30px; margin: 28px 0 6px; }
+  h2 { font-size: 21px; margin: 46px 0 6px; color: var(--hud); }
+  h2 small { color: var(--dim); font-weight: 400; font-size: 13px; margin-left: 8px; }
+  .lead { color: var(--dim); font-size: 18px; margin-top: 0; }
+  .safe { border-left: 3px solid var(--hud); background: #18221a; padding: 10px 14px; margin: 20px 0; }
+  figure { margin: 16px 0; }
+  figure img { width: 100%; border: 1px solid var(--line); border-radius: 4px; display: block; }
+  figcaption { color: var(--dim); font-size: 13px; margin-top: 6px; }
+  ol li, ul li { margin: 4px 0; }
+  kbd { font: 12px ui-monospace, Consolas, monospace; border: 1px solid #3a463f; border-radius: 3px; padding: 0 5px; }
+  code { font: 14px ui-monospace, Consolas, monospace; color: #e6f0d8; }
+  table { border-collapse: collapse; font-size: 14px; }
+  td { padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .end { margin-top: 50px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <b>G-Nome maps</b>
+  <nav><a href="#open">Open</a><a href="#edit">Edit</a><a href="#save">Save &amp; play</a><a href="#restore">Restore</a><a href="#new">New map</a><a href="#friends">Friends</a><a href="#share">Share</a></nav>
+  <a class="launch" href="index.html">Launch the editor</a>
+</header>
+<main>
+  <h1>Make G-Nome maps in five minutes</h1>
+  <p class="lead">Change any mission or multiplayer map, or build a new multiplayer map and play it with friends. Each step below takes a minute or less.</p>
+  <div class="safe"><b>Nothing can break.</b> The editor never changes the game's files. Your work is kept in <code>GNome Data\Maps</code>, every save keeps the version before it, and <b>Restore original</b> always brings a map back.</div>
+
+  <h2 id="open">1. Open your game files <small>30 seconds</small></h2>
+  <ol>
+    <li>Click <b>Launch the editor</b> above (Edge or Chrome is best).</li>
+    <li>Click <b>Open game files</b> and choose the <b>GNome Data</b> folder next to <code>GNome.exe</code>. You can also drop the folder onto the page.</li>
+    <li>Pick a map from the list.</li>
+  </ol>
+  <figure><img src="../../docs/screenshots/maps/editor-first-run.jpg" alt="The editor before any files are open, with a tip pointing at Open game files"><figcaption>The first time, three tips walk you through it. Nothing is uploaded: the page reads your files where they are.</figcaption></figure>
+
+  <h2 id="edit">2. Move something <small>1 minute</small></h2>
+  <ul>
+    <li><b>Drag</b> any object to move it. Press <kbd>R</kbd> to turn it 90&deg;, <kbd>Del</kbd> to remove it, and <kbd>Ctrl Z</kbd> to undo.</li>
+    <li><b>Add</b> an object by dragging a picture from <b>Add objects</b> onto the map. Hover over a picture to see the object turn, and use the buttons or the search box to find one.</li>
+    <li><b>Select several</b> with <kbd>Shift</kbd>+click, or with <kbd>Shift</kbd>+drag on empty ground. <kbd>Ctrl C</kbd> copies them and <kbd>Ctrl V</kbd> pastes them where the mouse is.</li>
+    <li>Click <b>3D</b> to look around. Hold the right mouse button and fly with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>.</li>
+  </ul>
+  <figure><img src="../../docs/screenshots/maps/editor-gallery.jpg" alt="Hell on Ice open in the editor, buildings in the gallery, one turning in a preview"><figcaption>The gallery uses the game's own models and readable names.</figcaption></figure>
+
+  <h2 id="save">3. Save and play <small>30 seconds</small></h2>
+  <p>Press <b>Save</b> (<kbd>Ctrl S</kbd>), then <b>Play this map</b> to see where to find the map in the game. A mission that is already running moves the objects at once. History keeps your last 20 saves.</p>
+  <figure><img src="../../docs/screenshots/maps/editor-play.jpg" alt="The Play this map window"><figcaption>Play this map explains the clicks in the game for this map.</figcaption></figure>
+
+  <h2 id="restore">4. Get the original back <small>10 seconds</small></h2>
+  <p>Click <b>Restore original</b>. Before anything changes, the editor tells you what goes. Your version stays in History. The launcher can do the same without the editor: <b>Tools &gt; Map mods</b> restores one map, or all of them.</p>
+  <figure><img src="../../docs/screenshots/maps/editor-restore.jpg" alt="The Restore original confirm, listing one object moved and one removed"><figcaption>You always see what you would lose first.</figcaption></figure>
+  <figure><img src="../../docs/screenshots/maps/launcher-map-mods.jpg" alt="The launcher's Map mods window"><figcaption>Tools &gt; Map mods in the launcher: tick a map on or off, Restore original, or Restore all original maps.</figcaption></figure>
+
+  <h2 id="new">5. Make a new multiplayer map <small>2 minutes</small></h2>
+  <ol>
+    <li>Open a multiplayer map and click <b>Save as new map</b>, or click <b>New map</b>.</li>
+    <li>Name it, write one line about it, and choose the map whose rules and look it uses. Keep that map's layout, or clear its scenery and start from open ground.</li>
+    <li>Edit the map, then press <b>Save new map</b>.</li>
+  </ol>
+  <figure><img src="../../docs/screenshots/maps/editor-new-map.jpg" alt="The Save as a new map window"></figure>
+  <figure><img src="../../docs/screenshots/maps/editor-new-map-editing.jpg" alt="Editing a new map with several objects selected"><figcaption>The <b>This map</b> panel holds the name, the description and the play area.</figcaption></figure>
+
+  <h2 id="friends">6. Play it with friends <small>1 minute</small></h2>
+  <p>In the game, choose <b>NETWORK &gt; HOST &gt; SETUP</b>. Your map is in the list under the game's own maps. Everyone who joins needs the same version of your map. A friend without it sees <b>Missing map</b>, with a note telling them where to get it.</p>
+  <figure><img src="../../docs/screenshots/maps/mp-host-map-list.jpg" alt="The network setup screen listing Frozen Arena under the game's maps"></figure>
+  <figure><img src="../../docs/screenshots/maps/mp-missing-map.jpg" alt="A joining player's list showing Missing map"><figcaption>A friend without the map sees this message.</figcaption></figure>
+
+  <h2 id="share">7. Share it <small>1 minute</small></h2>
+  <p>Open your map and click <b>Share</b> in the <b>This map</b> panel. Share gives you:</p>
+  <ul>
+    <li>a zip, which friends unzip into <code>GNome Data\Maps</code>;</li>
+    <li>a ready-made entry for the launcher's Mod browser, with the zip's SHA-256 already filled in.</li>
+  </ul>
+  <p>Put the zip on a GitHub release and add the entry to the mod index. Then anyone can install your map in one click.</p>
+  <figure><img src="../../docs/screenshots/maps/editor-share.jpg" alt="The Share window with the zip download and the index entry"></figure>
+
+  <h2>Keys</h2>
+  <table>
+    <tr><td><kbd>R</kbd> / <kbd>Q</kbd> <kbd>E</kbd></td><td>turn 90&deg; / 15&deg;</td></tr>
+    <tr><td><kbd>Del</kbd></td><td>remove, or bring back</td></tr>
+    <tr><td><kbd>Ctrl C</kbd> <kbd>Ctrl V</kbd></td><td>copy, paste</td></tr>
+    <tr><td><kbd>Ctrl Z</kbd> <kbd>Ctrl Y</kbd></td><td>undo, redo</td></tr>
+    <tr><td><kbd>Ctrl S</kbd></td><td>save</td></tr>
+    <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, wheel, middle drag</td><td>move the camera, zoom, pan</td></tr>
+    <tr><td><kbd>F</kbd> / <kbd>Tab</kbd> / <kbd>?</kbd></td><td>frame the selection / switch between Top and 3D / show every control</td></tr>
+  </table>
+  <p>The full guide with answers to common questions is <code>MAPS.md</code> in the G-Nome folder (or on GitHub).</p>
+  <p class="end"><a class="launch" href="index.html">Launch the editor</a></p>
+</main>
+</body>
+</html>

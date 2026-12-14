@@ -8,6 +8,7 @@ G-Nome can draw your own art instead of the 1997 originals:
 | **Models** | the 3D shapes themselves: mechs, vehicles, buildings, trees, rocks | Hardware 3D |
 | **2D art** | menus, buttons, the cockpit, HUD panels and gauges, portraits, radar; also **wider-than-4:3 cockpits and HUDs** | either renderer (wider-than-4:3 needs Hardware 3D) |
 | **Movies** | the intro and story videos | either renderer |
+| **Maps** | where each mission's buildings, units and terrain pieces stand (the map editor) | either renderer |
 
 Everything works the same way: **export** what the game draws, **edit** it at any resolution, **drop** it in a
 `Replace` folder. The game picks it up while it runs.
@@ -21,6 +22,8 @@ the original is back.
 - [2D art: menus, cockpit, HUD](#2d-art-menus-cockpit-hud)
 - [Wide-screen cockpits and HUDs](#wide-screen-cockpits-and-huds)
 - [Movies](#movies)
+- [Scripts: missions and rules](#scripts-missions-and-rules)
+- [Maps: the map editor](#maps-the-map-editor)
 - [Making and sharing a pack](#making-and-sharing-a-pack)
 - [Troubleshooting](#troubleshooting)
 - [Reference: folders, names, switches](#reference)
@@ -47,6 +50,7 @@ GNome Data\
   Art\Export\          2D pictures the game drew (when "Export 2D art" is on)
   Art\Replace\         your 2D pictures
   Movies\              your movies
+  Maps\Replace\        your map layouts (the map editor saves here)
 ```
 
 ### How things are named
@@ -175,6 +179,56 @@ original. Only its drawing is swapped.
   all.
 - A file whose material names don't match its `.mtl` still loads; the log names the missing material.
 
+## Model mods: change the game's own models (glTF and Blender)
+
+*Model packs* above swap how a clump is drawn and only in Hardware 3D. A **model mod** goes one step further:
+it replaces the model **resource** the game loads, so the game builds your shape as if it were its own. It
+shows in **both renderers** and in the LAB, its parts walk, twist and take damage, and it can add new pieces
+(an antenna, a bigger gun) and new textures. `tools\gnome_models.py` (Python 3, nothing to install) does the
+conversion; it reads the game files of your own install.
+
+**1. Find the model.** `python tools\gnome_models.py list --hawcs` shows every walker with its models:
+
+    catalog row   0  object 2618  setup script 2619  Sentry HAWC   models 2583(20) 2585(20) 2587(20) 2589(18) ...
+
+Each unit has seven models: three close-up ones (desert, ice and grass colours), three simpler ones for the
+middle distance and one for far away; the number in brackets is how many moving parts it has.
+`list --vehicles` adds the other vehicles, `list --filter text` searches, `info 2583` shows one model's
+parts, textures and animations.
+
+**2. Export.** `python tools\gnome_models.py export 2583 -o work` writes `work\2583.glb`: every part as its own
+object in the game's hierarchy (`part1`, `part2` ... are the parts the game moves; `clumpN` are fixed pieces),
+standing in its rest pose, with its textures and its walk and turn animations. `export hawcs` exports every
+walker, `export all` everything; `--bind-pose` gives the raw joint pose instead of the standing one.
+
+**3. Edit in Blender** (File > Import > glTF 2.0):
+
+- Move, scale, recolour or reshape the parts. Paint the textures (Image Editor, then Image > Pack, or keep
+  them next to the file). A changed texture becomes a new one; unchanged ones stay the game's own.
+- Add new objects as **children of a part** (select the new object, then the part, Ctrl+P > Object): they move
+  with it. A new object at the top level stays fixed to the body.
+- **Keep the part objects** and their names (`part1` ... `partN`); the game animates them by number. Delete
+  the animations or leave them, they are not read back.
+- File > Export > glTF 2.0, format *glTF Binary (.glb)*. Tick *Apply Modifiers*; untick *Animation*.
+
+**4. Import.** `python tools\gnome_models.py import work\2583.glb --id 2583` writes the mod to
+`GNome Data\Models\Mods\2583\` (`2583.modl`, and `2584.texl` when textures changed). Give several ids to use it
+for every colour: `--id 2583,2585,2587` (each keeps its own colours where you did not paint). The middle and far
+models have fewer parts; export and edit those separately if you want the change to show at a distance.
+
+**5. Play.** Open the LAB or start a mission. The log says
+`[model-mods] resource 2583 (type 7) from ...\2583.modl`. Mods > *Model mods* turns them all off
+(`GNOME_MODEL_MODS=0`); delete a folder to remove one mod. Files are read each time the game loads a model, so
+going back to the LAB shows a new version.
+
+Rules the tool checks for you: the parts must be the original's (`part1` to `partN`, none missing; `--force`
+skips the check, and the animations then move the wrong pieces), textures become 8-bit in the game palette
+(up to 256 x 256, sizes rounded to powers of two), and polygons need at most one texture each.
+
+What a model mod does not change: collision boxes and the size the game thinks a unit is, speed, armour and
+weapons (those are in the unit's setup script, see *Scripts* below), and the name in the LAB. A brand-new unit
+next to the existing ones is not possible yet.
+
 ---
 
 ## 2D art: menus, cockpit, HUD
@@ -266,6 +320,106 @@ in the movie's place, timed from when the game starts it, and skipping still wor
 
 ---
 
+## Scripts: missions and rules
+
+Everything a mission does (where units start, how many enemies there are, what wins or loses it, timers, the HUD
+read-outs) is one of the game's 2,342 **scripts**, bytecode inside `G-NOME.BIN`. `tools/gnome_script.py` turns a
+script into text you can read and edit, and compiles it back; the game then runs your version instead.
+
+**Export.** `python tools/gnome_script.py export work 8737` writes `work\8737.gnt` (any ids or ranges:
+`export work 8700-8760`). `find <text>` lists the scripts whose text contains something (`find G2432`,
+`find script_2245`). The tool reads your own `G-NOME.BIN` (the newest one in `GNome Data\Runtime`, or `--bin`).
+
+**Edit.** Mission 1-1 (Renegade Mercs), script 8737, switches off enemies by difficulty:
+
+```
+       expr G2432 = 5
+       switch G2114 table @4 default @5
+@1:    expr script_2133(G33[3], 0)      ; easy: three of the five mercs switched off
+       expr script_2133(G33[1], 0)
+       expr script_2133(G33[4], 0)
+       expr G2432 = 2                   ; kills needed to win
+       goto @5
+```
+
+Delete the `script_2133` lines and set `G2432 = 5` and every difficulty fights all five. The text form:
+
+- one statement per line; `@n:` labels mark jump targets (`if <expr> else @n`, `goto @n`, `switch ... table @t
+  default @d` with its `case <value> @n` lines). Add or remove lines freely: jumps are recomputed.
+- `Gn` globals, `Ln` the script's arguments and locals; C operators (`=`, `+=`, `++`, `&&`, `==` ...).
+- `render.GetProperty(...)` calls the 3D engine, `script_2245()` another script, `builtin_0x2a(...)` the
+  runtime (named when the reference repo's names.js is on the PC). `#n` after a call name is the call's frame
+  size; leave it, or copy it from a neighbouring call. The `script <id> frame <n>` line gives the default.
+- other statements are their name and record bytes in hex (`timer_start 0c 00 ...`); change bytes, not their
+  count. `;` starts a comment.
+
+**Install.** `python tools/gnome_script.py install "All the mercs" work\8737.gnt` compiles it into
+`GNome Data\Mods\All the mercs\Scripts\8737.gns` (and keeps the `.gnt` beside it). Start the game: the log
+says `[scriptmod] script 8737 replaced by mod 'All the mercs'`. `compile` alone checks a file, `list` shows what
+is installed, `remove "All the mercs"` deletes it and the game's own script runs again.
+
+**On and off.** Mods > *Script mods (missions and rules)* turns them all off; the **Script mods** window lists each
+mod with a tick box (an unticked mod gets a file named `disabled` in its folder). Nothing in the game's files
+changes.
+
+- Every copy in a **network game** runs its own scripts: all players need the same script mods.
+- `python tools/gnome_script.py selftest` decompiles and recompiles every script of your BIN and checks the bytes
+  are identical (all 2,342 are).
+- A `.gns` that does not split into whole statements, or whose id is not a script, is skipped with a log line.
+
+## Maps: the map editor
+
+G-Nome has no height map or level file: every mission is the flat ground plus a list of objects (buildings,
+units, ridges, river and road pieces, rocks, triggers) in one table of the game's data, one row per object.
+`tools/map-editor` edits that list. [`FORMATS.md`](tools/map-editor/FORMATS.md) there describes every format.
+**For players, [MAPS.md](MAPS.md) is the step-by-step guide** (with screenshots): open, edit, save, play,
+restore, make a new multiplayer map, play it with friends and share it. This section is the short reference.
+
+**Open.** Open `tools/map-editor/index.html` in Edge or Chrome (straight from disk, or wherever it is hosted:
+it is plain HTML and JavaScript, needs no server and contains no game data). Click **Open game files** and
+choose the `GNome Data` folder next to `GNome.exe`, or drop the folder on the page. Your files are read in the
+page and never uploaded. Firefox and Safari work too, read only: saving there downloads the file.
+
+**Edit.** Pick a mission. **Top** shows the map from above, **3D** in perspective, with the game's own models
+and textures. Click an object to select it and drag it to move it (Snap sets the grid); `R` / `Shift+R` turn it
+90 degrees, `Q` / `E` 15 degrees, `Del` removes it (and brings it back). Pick something under **Add objects**
+and click the map to place it, or drag it in from the gallery; `Shift`/`Ctrl`+click and `Shift`+drag select several,
+`Ctrl+C` / `Ctrl+V` copy and paste. `Ctrl+Z` / `Ctrl+Y` undo and redo. The selected object's panel takes exact
+numbers and has **Put back**.
+
+**Camera.** `W` `A` `S` `D` (or the arrows) move: in Top they pan the map, in 3D they move level. Hold the right
+button in 3D to look around and fly like a game editor: `W` / `S` along the view, `A` / `D` sideways, `E` or
+`Space` up, `Q` or `Ctrl` down, the wheel sets the speed. `Shift` is three times faster. The wheel zooms towards
+the cursor, middle-drag pans, `Alt` + left-drag orbits (3D), `F` frames the selected object, `Tab` switches
+views and `?` shows every control. Keys move the camera only while the map has focus, never while you type.
+
+**Save.** **Save** (`Ctrl+S`) writes `Maps\Replace\<table> <mission>.table` into `GNome Data` (in
+Firefox and Safari: a download to put there). Start the mission: the log says
+`[maps] table 8894 loaded from ...`. While a single-player mission is running, saving moves, turns and removes
+objects at once (`[maps] row 27 ... moved`); added objects and a changed object type appear when the mission
+next starts. Every save keeps the previous file in `Maps\Backups\<table>\` (the last 20, the editor's
+**History**). **Restore original** moves the mod there (after showing what goes), so the shipped map is back and
+your version can still be brought back. The launcher's **Tools > Map mods** lists every changed map and new map,
+turns each on or off (a changed map becomes `.table.off`, a new map gets a `disabled` file) and restores one or all.
+At load the game checks a mod against the game's own table (same layout, at least as many rows, catalog rows that
+exist); one that fails is ignored and the log says why.
+
+**New multiplayer maps.** **New map** / **Save as new map** saves a folder `Maps\<name>\` with `map.json`
+(`name`, `description`, `author`, `base` = the network mission whose rules and look it uses, `corners`
+`[x0, x1, z0, z1]`, `version`), `map.table` and `thumbnail.png`. The game lists it on the network setup screen
+under the game's maps (room for 3 deathmatch and 4 team maps) and sends the host's choice as a code made from a
+hash of `map.json` and `map.table`; a player without that exact map sees **Missing map** in the setup screen and a
+window at launch telling them to get it (if they launch anyway they see the base map's layout, not the host's). **Share** in the editor makes the zip and the Mod browser entry (`kind: "maps"`).
+
+- Rows are never renumbered: the mission's scripts name objects by row (objectives, waypoints, reinforcements),
+  so a removed object stays as a skipped row and a new one is added at the end. Moving an object a script
+  waits for (a target, a gate) changes where it is, not what the mission expects of it.
+- Row 1 is the player's unit; where the player starts and looks is set by the mission's script.
+- Mods > *Map mods* turns them all off. A folder under `Maps` holding a file named `disabled` is skipped.
+  In a network game every player needs the same map mods; nothing is moved live during one.
+- A map mod for a mission is one file; any folder under `Maps` works (a Mod browser `maps` mod installs into
+  `Maps\<mod>`). Where two files are for the same mission, `Maps\Replace` wins, then folders in name order.
+
 ## Making and sharing a pack
 
 A pack is just folders that go into the `Replace` folders:
@@ -284,6 +438,26 @@ Players unzip it into `GNome Data` (next to `GNome.exe`) and say yes to merging 
 
 - Ship only what you made or changed. Unchanged exports of the game's own art are the game's, not yours.
 - Several packs can be installed at once. Where two replace the same thing, the first found wins.
+
+### Sharing through the Mod browser
+
+Mods > **Mod browser** lists community mods from
+[`mods/index.json`](mods/index.json) in this repository and installs, updates or removes each in one click. To list
+yours:
+
+1. Zip it. A `textures`, `models` or `art` mod is the files themselves (one folder around them is fine); a
+   `movies` mod is the videos at the top of the zip; a `pack` is laid out like `GNome Data` (the tree above:
+   `Textures\Replace\...`, `Models\Replace\...`, `Art\Replace\...`, `Movies\...`).
+2. Attach the zip to a GitHub release (yours or a fork's) and note its SHA-256
+   (PowerShell: `Get-FileHash my-pack.zip`).
+3. Open a pull request adding an entry to `mods/index.json`, like
+   [`mods/index.example.json`](mods/index.example.json); the format is
+   [`mods/index.schema.json`](mods/index.schema.json). `id` is permanent (it is the folder the mod installs into);
+   a new `version` or `sha256` shows as an update.
+
+The launcher refuses a download whose SHA-256 or size differs from the index, never writes outside the mod's own
+folder, records every file it installed in `GNome Data\Mods\installed.json` and removes exactly those. Another
+list can be used with Mods > *Mod index* (https, or a file on this PC).
 
 ---
 
@@ -324,9 +498,13 @@ what you need.
 | Export textures | writes `Textures\Export` | `GNOME_TEXTURE_DUMP=1` |
 | Model packs | draws `Models\Replace` | `GNOME_MODEL_PACKS=0/1` |
 | Export models | writes `Models\Export` | `GNOME_MODEL_EXPORT=1` |
+| Model mods | loads `Models\Mods` (both renderers) | `GNOME_MODEL_MODS=0/1` |
 | 2D art packs | draws `Art\Replace` | `GNOME_ART_PACKS=0/1` |
 | Export 2D art | writes `Art\Export` | `GNOME_ART_EXPORT=1` |
 | Movie mods | plays `Movies` | `GNOME_MOVIE_MODS=0/1` |
+| Map mods | uses `Maps` (the map editor's layouts) | `GNOME_MAP_MODS=0/1` |
+| Mod index | where Mod browser reads its list (empty: `mods/index.json` on GitHub) | `GNOME_MOD_INDEX=<url>` (launcher, tests) |
+| Mod browser | installs community mods | |
 
 ### Keys
 
@@ -340,9 +518,13 @@ what you need.
 |---|---|
 | `GNOME_MODEL_SNAPSHOT_AT=<s>` | a snapshot `<s>` seconds after the first 3D scene |
 | `GNOME_TRACE_MODELS=1` | logs each model exported |
+| `GNOME_TRACE_MODEL_MODS=1` | logs every resource the game loads (id, type, pack, size) |
 | `GNOME_TRACE_ART=1` | logs each 2D picture exported |
 | `GNOME_TRACE_MOVIES=1` | logs movie decoding |
 | `GNOME_USER_DATA=<folder>` | where `Textures`, `Models`, `Art` and `Movies` are (default: `GNome Data`) |
+| `GNOME_MAP_LIVE=0` | map mods only when a mission starts, never moved while it runs |
+| `GNOME_TRACE_MAPS=1` | logs every table loaded and where the player starts |
+| `GNOME_SCRIPT_MODS=0` | the game's own scripts only (launcher: Mods > Script mods) |
 
 ### How names are made
 

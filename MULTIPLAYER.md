@@ -14,6 +14,8 @@ Works from any connection, Starlink and phone internet included, with no port fo
 
 How it works: each game opens one encrypted connection out to G-Nome's relay (a Cloudflare Worker, source in [`relay/`](relay/)), which passes the game's DirectPlay messages between the host and the joiners who used the same code. Nothing comes in from outside, so routers and carrier-grade NAT don't matter. The relay keeps and logs nothing about players. A two-player match measured about 180 messages a minute into the relay. Cloudflare's free plan allows 100,000 requests a day and counts 20 incoming WebSocket messages as one, so that is about 9 requests a minute: roughly 185 hours of two-player games a day, shared by every game being played. Bigger games send more, since the host's traffic grows with each player (an estimate: about 60 hours a day for four players). The relay uses WebSocket hibernation, so its other daily limit, running time, is only charged while it handles a message and is not the one reached first. If the day's allowance runs out, games fail until it resets at midnight UTC; nothing is charged.
 
+**Public games (next release after 0.1.22):** a host can also turn on *Multiplayer > List my game publicly* (with an optional *Public game name* and *Public game password*). While it hosts, anyone can see it in *Tools > Browse public games* (name, map, mode, players, version, password yes/no; never an address) and press *Join*: the launcher asks the relay for the code (and the password, if set) and starts G-Nome joining it. Games from another G-Nome version are shown greyed out and can't be joined. The log shows `[online] listed on the public game list (id)`.
+
 The game's log (`GNome Data\Logs\runtime-*.log`) shows each step: `[online] hosting the online game K7Q2MX`, `player 1 joined over the internet`; on the joiner `connected to the relay`, `found the host's game`, or `no game is hosted with that code yet`.
 
 ### Other ways
@@ -161,6 +163,37 @@ Port forwarding failed and the owner would not require VPN software, so the inte
 
 - **Port forwarding failed, Tailscale worked.** A port scan of the first host showed the port "filtered" from outside (the router's forward never took effect), and Starlink, which they use, shares addresses between customers (CGNAT), which rules out hosting through it anyway. Both joined one Tailscale network. The joiner found the game by the host's `100.x` address (`a player at 100.x.x.x is looking for games`, then `connection from 100.x.x.x`), and they played a match and left normally. The runtime log showed no faults and no GPU fallbacks.
 - **The menu went silent after a network game: fixed.** The front end's background loop (wave 8398, started by script 8315) is unloaded when a mission starts. Leaving single player (script 5998) and the "game over" message (6001) start it again. But the routes that end at the network score screen, a lost connection or the host's abort (7737, 7943) never call 8315. Going by its scripts, the 1997 game went silent the same way. `native/main.c` (`menu_ambience`) watches NETGN's `DPDeInit`, which every one of those routes calls. A second and a half later, once no mission is running (`Pause3D` state not 1), it plays the loop exactly as 8315 does, unless the loop is already loaded. Verified on both copies of a two-copy match: the sound level after the score screen held at 0.07-0.17 instead of 0. Leaving a lobby, which never stops the loop, was left alone: one loop, no restart.
+
+## Game modes (native/modes.c, 2026-12-14)
+
+On the setup screen, with **Deathmatch** selected, click the DEATHMATCH arrow again to step through the modes. While a mode other than plain Deathmatch is chosen, its rules replace the map description.
+
+| Mode | Rules |
+|---|---|
+| **Deathmatch** | The 1997 game. |
+| **Hijack** | Board a rival's HAWC and stay in it for 30 s: you score 1 point and the HAWC becomes yours. Getting out or dying first ends the attempt. Kills show but do not score. The frag limit is the number of points needed to win. |
+| **Pilots only** | Every HAWC is taken out of the match at the start, so everyone fights on foot. Kills score as usual. |
+| **Last pilot standing** | Each player has as many lives as the frag limit (3 when it is Unlimited). A safe zone shrinks around the middle of the spawn points. Outside it, a pilot is hit every 2 s and a HAWC is destroyed after 10 s. The HUD line shows the zone and your lives. The last player (or team) left wins. |
+| **Hold the beacon** | Stand alone within 120 units of the middle of the map to earn 1 point every 10 s. The HUD line gives the beacon's distance and bearing, and who holds it. Kills do not score. |
+
+**How it works**
+
+- Message 1008 (the host's setup) grows from 9 words to 10. Word 9 is `'GNM' << 8 | mode`.
+- The host alone decides points, lives and the zone, and sends them to every copy as in-game message 1090. Each copy then writes the points into score table 7929, which the F6 board and the end screen read.
+- Every copy applies the same frag-limit countdown (G2039) as 5947, so the scorer wins and everyone else loses.
+
+**Unpatched copies**
+
+- **Unpatched joiner:** it reads the first 9 words of the longer 1008 as before, ignores 1090, and plays plain Deathmatch for itself. Its HAWCs stay usable, its kills count, and it never sees mode points.
+- **Patched joiner with an unpatched host:** it receives a 36-byte 1008 and plays plain Deathmatch.
+
+Every player needs this build to play a mode, and the setup text says so.
+
+**Switches**
+
+- `GNOME_GAME_MODES=0` keeps the 1997 setup and rules.
+- `GNOME_TRACE_MODES=1` logs every decision.
+- `GNOME_TEST_MODES` (test runs only) scripts boarding, getting out, dying and moving, for example `board:rival@40,out@85`.
 
 ## Rollback netcode?
 

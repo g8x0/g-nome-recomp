@@ -124,7 +124,9 @@ static void camtrace_line(const char *what,uint32_t camera){
 void gnome_begin_camera(void) {
     uint32_t camera=MEM32(g_esp+4);static unsigned calls;
     sync_renderer_palette();
+    {extern void gnome_freecam_begin(uint32_t);gnome_freecam_begin(camera);}   /* freecam.c: photo mode / spectator, whole screen */
     {extern void gnome_widescreen_begin(uint32_t);gnome_widescreen_begin(camera);}
+    {extern void gnome_replay_camera_begin(uint32_t);gnome_replay_camera_begin(camera);}   /* replay.c: kill-cam */
     if(camtrace())camtrace_line("begin-before",camera);
     sub_1040AC50();
     if(camtrace())camtrace_line("begin-after",camera);
@@ -137,8 +139,10 @@ void gnome_end_camera(void) {
     static unsigned end_calls;
     if(evidence&&end_calls++<8)fprintf(stderr,"[camera-end-call] camera=%08X state=%u\n",camera,MEM16(0x1013CF40));
     sub_1040AC90();
+    {extern void gnome_replay_camera_end(uint32_t);gnome_replay_camera_end(camera);}   /* replay.c: put the live scene back */
     if(camtrace())camtrace_line("end",camera);
     extern void gnome_rw_gpu_end(void);gnome_rw_gpu_end();
+    {extern void gnome_freecam_end(uint32_t);gnome_freecam_end(camera);}
     camera_ends++;
     if(getenv("GNOME_DIAGNOSTIC_WATCH")&&!watched_page&&!watch_done&&camera==MEM32(0x1013CF58)&&MEM16(0x1013CF40)==3){uint32_t raster=MEM32(camera+0xF4);if(raster&&MEM32(raster)){watched_page=(void*)(uintptr_t)((MEM32(raster)+100*MEM32(raster+16)+200)&~4095u);if(!VirtualProtect(watched_page,4096,PAGE_READONLY,&watched_protection))watched_page=NULL;}}
     static DWORD last;
@@ -190,6 +194,8 @@ static void show_bitmap(HWND hwnd,const void *px,int w,int h,int bpp,int pitch,c
             rgb[y*w+x]=c;
         }
     }
+    /* Photo mode / spectator (freecam.c), Original renderer: the whole-screen picture without the HUD. */
+    {int gnome_freecam_present_sw(uint32_t*,int,int);int gnome_gpu_live_on(void);if(!gnome_gpu_live_on())gnome_freecam_present_sw(rgb,w,h);}
     /* GNOME_ASPECT=stretch: the picture takes the window's shape (present_fit, the mouse mapping and Hardware 3D all follow). */
     int aw=4,ah=3;{int gnome_gpu_stretch(void);RECT c;if(gnome_gpu_stretch()&&GetClientRect(hwnd,&c)&&c.right>0&&c.bottom>0){aw=c.right;ah=c.bottom;}}
     present_frame f={rgb,w,h,32,w*4,NULL,aw,ah};

@@ -60,6 +60,8 @@ static void service(void) {
     {extern void gnome_test_kill_tick(void);gnome_test_kill_tick();}     /* timertrace.c: GNOME_TEST_KILL=seconds (tests) */
     menu_ambience();
     {extern void gnome_collide_tick(void);gnome_collide_tick();}   /* collide.c: frees units stuck in walls */
+    {extern void gnome_mapmod_tick(void);gnome_mapmod_tick();}     /* mapmod.c: map mods saved while a mission runs */
+    {extern void gnome_coop_tick(void);gnome_coop_tick();}     /* coop.c: co-op campaign log and tests */
     if(getenv("GNOME_NATIVE_PROBE") && ++calls%100000==0){uint32_t rt=MEM32(0x10054788);fprintf(stderr,"[service] calls=%u active=%u paused=%u render_state=%d\n",calls,rt?MEM8(rt+0x94D5):0,rt?MEM8(rt+0x94D0):0,(int)(int16_t)MEM16(0x1013CF40));}
 }
 static LONG WINAPI fault_report(EXCEPTION_POINTERS *p) {
@@ -418,6 +420,7 @@ recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x1011FD0Cu) return gn_play_wave;
     if (va == 0x1010C631u && gnome_mouselook_on()) return gn_check_action;   /* RENDER's CheckActionState: mouselook.c */
     {extern recomp_func_t gnome_test_kill_lookup(uint32_t);recomp_func_t t=gnome_test_kill_lookup(va);if(t)return t;}   /* timertrace.c: tests only */
+    {extern recomp_func_t gnome_modes_lookup(uint32_t);recomp_func_t m=gnome_modes_lookup(va);if(m)return m;}   /* modes.c: NETGN DPReceiveMsg, the mode in message 1008 */
     recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va);
 }
 /* recomp_types.h's recomp_is_import: an indirect call to anything outside the
@@ -563,6 +566,7 @@ int main(int argc, char **argv) {
     native32_replace(0x1040AC90,gnome_end_camera);
     native32_replace(0x1040AC50,gnome_begin_camera);
     {void gnome_widescreen_init(void);gnome_widescreen_init();}
+    {void gnome_modelimport_init(void);gnome_modelimport_init();}   /* modelimport.c: model mods (GNOME_MODEL_MODS) */
     native32_replace(0x1003913D,gnome_sprite_paint_rect);
     native32_replace(0x1040BD60,gnome_rw_palette);
     {extern void gnome_rw_gpu_init(void);gnome_rw_gpu_init();}

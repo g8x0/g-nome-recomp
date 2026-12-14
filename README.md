@@ -146,7 +146,8 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **Controller.** Any Xbox-style pad works. Every button and trigger can be remapped on the launcher's *Controls* page.
 - **Playing in a window or on another monitor.** *Display > Keep playing when you click away* keeps the game running, with its music, when you click elsewhere. It is on for new installs from 0.1.14; turn it off to pause and go quiet like the 1997 game.
 - **Wide screens.** *Display > Wide screens*: the original 4:3 picture with bars, *Stretch to fill*, or *True widescreen*, which shows more of the world at the sides (and above and below the cockpit at the sides) with the 4:3 cockpit and HUD in the middle. True widescreen needs *Graphics > 3D renderer > Hardware 3D*; targeting and the HUD work exactly as in 4:3.
-- **Mods.** Textures, 3D models, 2D art and movies: see [MODDING.md](MODDING.md). The launcher's *Mods* page has every option, and *Tools* opens the mods folder and the guide.
+- **Mods.** Textures, 3D models, 2D art and movies: see [MODDING.md](MODDING.md).
+- **Maps.** Change any mission or multiplayer map, or make a new multiplayer map, play it with friends and share it: see [MAPS.md](MAPS.md) (the map editor is `tools/map-editor`). The launcher's *Mods* page has every option, and *Tools* opens the mods folder and the guide.
 - **Updates.** From 0.1.3 on, the launcher checks GitHub when it opens and offers new versions. An update replaces `GNome.exe` where it is (checked against GitHub's published SHA-256 first) and leaves `GNome Data` alone. *Tools > Check for updates* checks on demand.
 - **It's a beta.** Expect bugs, and please report them.
 

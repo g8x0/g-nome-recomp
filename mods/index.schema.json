@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/rages4calm/g-nome-recomp/main/mods/index.schema.json",
+  "title": "G-Nome mod index",
+  "description": "The list the launcher's Mods > Mod browser reads. Each mod is one zip (usually a GitHub release asset) with its SHA-256; the launcher refuses a download whose hash differs.",
+  "type": "object",
+  "required": ["format", "mods"],
+  "properties": {
+    "format": { "const": 1, "description": "Index format. The launcher only reads format 1." },
+    "title": { "type": "string", "description": "Shown above the list." },
+    "mods": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "version", "download"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$", "description": "Unique and permanent: the folder it installs into and how updates are matched." },
+          "name": { "type": "string" },
+          "kind": {
+            "enum": ["textures", "models", "art", "movies", "pack", "missions", "maps"],
+            "description": "textures -> Textures\\Replace\\<id>, models -> Models\\Replace\\<id>, art -> Art\\Replace\\<id>, movies -> Movies (files at the zip's top level, named DREAM.mp4 etc.), pack -> laid out like GNome Data (Textures\\Replace\\..., Models\\Replace\\..., Art\\Replace\\..., Movies\\...), missions -> Missions\\<id> and maps -> Maps\\<id> (installed, but this G-Nome does not load them yet). One folder wrapping the whole zip is dropped."
+          },
+          "version": { "type": "string", "description": "Any text; a different version (or a different sha256) shows as an update." },
+          "author": { "type": "string" },
+          "description": { "type": "string" },
+          "page": { "type": "string", "pattern": "^https://", "description": "Opened by the Mod's page button." },
+          "min_gnome": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+){1,3}$", "description": "Oldest G-Nome version that can use it, like 0.1.23." },
+          "download": {
+            "type": "object",
+            "required": ["url", "sha256"],
+            "properties": {
+              "url": { "type": "string", "description": "https (http only to the same PC), file://, or a path relative to the index." },
+              "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+              "size": { "type": "integer", "minimum": 1, "description": "Bytes. Optional; checked when given." }
+            }
+          }
+        }
+      }
+    }
+  }
+}

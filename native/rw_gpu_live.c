@@ -14,11 +14,12 @@ int present_write_bmp(const char *path,const uint32_t *px,int w,int h,int pitch)
 #include "texmod.h"
 #include "modelmod.h"
 #include "artmod.h"
+#include "gpu3d_light.h"
 enum { W=640,H=480,KEY=0xFE01FD,CACHE=2048 };
 static int enabled=-1,opened,in_scene,began,pending,vx,vy,vw,vh;
 static unsigned frame,draws,clears;static uint32_t camera,palette[256],world[W*H],under[W*H],over[W*H];
 /* Keep drawing commands, not simulation state, for paused HUD updates/resizes. */
-typedef struct {unsigned count;gpu3d_vertex vertices[64];float uv2[128];gpu3d_state state;} retained_draw;
+typedef struct {unsigned count;gpu3d_vertex vertices[64];float uv2[128];gpu3d_state state;int cls;} retained_draw;
 static retained_draw retained[8192];static unsigned retained_count;static int retained_valid;
 static int blit_dx,blit_dy;
 /* Replacement models' draws this scene (modelmod.c), kept like `retained` for replays. */
@@ -142,11 +143,123 @@ static void retain(const gpu3d_vertex *v,unsigned n,const gpu3d_state *state);
    +0x98/+0x9C, scrolled by +0xA8/+0xAC) drawn at the game's 1:1 pixels across the whole wide target, as
    RenderWare blits it into the 4:3 view: its top row repeats above it, the back colour fills below it. */
 static gpu3d_tex *sky_tex;
+/* Lighting (gpu3d_light.c: GNOME_SHADOWS, GNOME_GLOW, GNOME_FOG, GNOME_SSAO). What this file gives it:
+   - each draw's class (ground: the plain rasterizers; object: the z-buffered ones; glow: sprite polygons, mode 9),
+     kept with the retained draws so replays are lit alike;
+   - the camera (camera+0xB0), the view rectangle and Hor+ widening, so a pixel's world position can be rebuilt
+     from its depth;
+   - the sun: 1997 G-Nome has no light at all, so the sun is ours, fixed in the world (GNOME_SUN=azimuth,elevation
+     in degrees; default 215,40: shadows fall to the north-east, about 1.2x an object's height long);
+   - the fog: the map's colour is the level table's row 0; the curve is fitted each scene from the game's own
+     levels against depth (level 23 is unfogged, 0 all fog colour; RenderWare's depth cue is linear in view z).
+     With GNOME_FOG a lit polygon's level is divided by (1 - fog at its depth), its shade without the fog,
+     and the fog is applied per pixel instead;
+   - the shadow casters: every clump drawn this scene that has height is emitted whole, in world space, from
+     its own geometry (clump+0x88 vertices, +0x98 polygons, +0 local-to-world; layouts in modelmod.c), so a
+     clipped or half-visible object still casts its whole shadow. A clump seen in the last 3 s that is now outside
+     the view keeps casting (a building just behind you still shades the ground in front); one inside the view
+     that wasn't drawn is gone and casts nothing. */
+static int cur_cls;
+static void set_class(int c){cur_cls=c;gpu3d_light_class(c);}
+static gpu3d_light_scene light_sc;static int light_on=-1;
+static float sun_dir[3];
+static float fog_z0=-1,fog_z1=-1;static double fz[5];          /* fit sums: n, z, f, zz, zf */
+enum{MATS=1024};static struct{uint32_t m;int base;}mat_base[MATS];
+static int material_base(uint32_t m){unsigned h=(m>>3)*2654435761u>>22;for(unsigned k=0;k<MATS;k++){unsigned i=(h+k)&(MATS-1);if(mat_base[i].m==m)return mat_base[i].base;if(!mat_base[i].m)return -1;}return -1;}
+static void material_learn(uint32_t m,int level){unsigned h=(m>>3)*2654435761u>>22;for(unsigned k=0;k<MATS;k++){unsigned i=(h+k)&(MATS-1);
+    if(mat_base[i].m==m){if(level>mat_base[i].base)mat_base[i].base=level;return;}if(!mat_base[i].m){mat_base[i].m=m;mat_base[i].base=level;return;}}}
+enum{CLUMPS=2048};
+typedef struct{uint32_t c,cont,arr,nv,np;unsigned seen,checked;float *tri;int ntri;float rad;int ok,flat;} caster_clump;
+static caster_clump cl[CLUMPS];static unsigned cl_n,cl_last;
+static float *cast;static int cast_n,cast_cap;
+static int caster_geometry(caster_clump *e);
+/* The polygon's clump, seen this scene: LIGHT_GROUND if it is flat (ground tiles, the game's own shadows, roads),
+   LIGHT_OBJECT if it has height (buildings, units, trees, ridges: they cast). Which rasterizer set draws a clump
+   doesn't say: on the snow map buildings and rocks come through the plain set (painter's order). */
+static int clump_class(uint32_t c){
+    caster_clump *e=NULL;
+    if(cl_last<cl_n&&cl[cl_last].c==c)e=&cl[cl_last];
+    else for(unsigned i=0;i<cl_n;i++)if(cl[i].c==c){e=&cl[i];cl_last=i;break;}
+    if(!e){if(cl_n>=CLUMPS||!readable(c,0x180))return LIGHT_GROUND;e=&cl[cl_n];memset(e,0,sizeof *e);e->c=c;e->checked=frame-1;cl_last=cl_n++;}
+    e->seen=frame;
+    if(e->checked!=frame){e->checked=frame;e->ok=caster_geometry(e)&&e->ntri;}
+    return e->ok&&!e->flat?LIGHT_OBJECT:LIGHT_GROUND;
+}
+/* The clump's triangles in its own space, read again when its containers change (a freed clump's memory can
+   hold another). 0 if it can't be read. */
+static int caster_geometry(caster_clump *e){
+    uint32_t c=e->c,cont=MEM32(c+0x88),arr=MEM32(c+0x98),np=MEM32(c+0x94);
+    if(!readable(cont,12)||!readable(arr,8))return 0;
+    uint32_t nv=MEM32(cont+8);if(nv<=8||nv>200000||np>100000||MEM32(arr)!=np||!readable(arr+8,np*4))return 0;nv-=8;
+    if(e->tri&&e->cont==cont&&e->arr==arr&&e->nv==nv&&e->np==np)return 1;
+    free(e->tri);e->tri=NULL;e->ntri=0;e->cont=cont;e->arr=arr;e->nv=nv;e->np=np;e->rad=0;e->flat=1;
+    if(!readable(cont+0x0C+8*0x5C,nv*0x5C))return 0;
+    int n=0;for(uint32_t k=0;k<np;k++){uint32_t q=MEM32(arr+8+k*4);if(!readable(q,0x40))return 0;unsigned s=MEM8(q+0x3A);if(s<3||s>64)return 0;n+=s-2;}
+    if(!n||!(e->tri=malloc((size_t)n*36)))return 0;
+    for(uint32_t k=0;k<np;k++){uint32_t q=MEM32(arr+8+k*4);unsigned s=MEM8(q+0x3A);if(!readable(q+0x3C,s*4))return 0;
+        uint32_t v0=MEM32(q+0x3C);
+        for(unsigned j=1;j+1<s;j++){uint32_t vv[3]={v0,MEM32(q+0x3C+j*4),MEM32(q+0x3C+(j+1)*4)};float *o=e->tri+e->ntri*9;
+            for(int i=0;i<3;i++){if(!readable(vv[i],12))return 0;for(int a=0;a<3;a++){o[i*3+a]=real(vv[i]+a*4);if(!isfinite(o[i*3+a]))return 0;}
+                float r=sqrtf(o[i*3]*o[i*3]+o[i*3+1]*o[i*3+1]+o[i*3+2]*o[i*3+2]);if(r>e->rad)e->rad=r;}
+            e->ntri++;}}
+    float lo[3]={1e30f,1e30f,1e30f},hi[3]={-1e30f,-1e30f,-1e30f};
+    for(int k=0;k<e->ntri*3;k++)for(int a=0;a<3;a++){float v=e->tri[k*3+a];if(v<lo[a])lo[a]=v;if(v>hi[a])hi[a]=v;}
+    float ext=fmaxf(hi[0]-lo[0],hi[2]-lo[2]);e->flat=hi[1]-lo[1]<=0.05f*ext+1e-4f;   /* ground tiles: 12x12 with dents of 0.28 at most */
+    return 1;
+}
+static void casters_build(void){
+    cast_n=0;if(!gpu3d_light_shadows())return;
+    const float *cm=light_sc.cm;unsigned keep=0;
+    for(unsigned i=0;i<cl_n;i++){caster_clump *e=&cl[i];
+        if(frame-e->seen>180||!readable(e->c,0x180)){free(e->tri);continue;}   /* forgotten */
+        cl[keep]=*e;e=&cl[keep++];
+        if(e->checked!=frame){e->checked=frame;e->ok=caster_geometry(e)&&e->ntri;}
+        if(!e->ok||e->flat)continue;
+        float M[16];int ok=1;for(int k=0;k<16;k++){M[k]=real(e->c+k*4);if(!isfinite(M[k]))ok=0;}
+        if(!ok)continue;
+        if(e->seen!=frame){   /* not drawn this scene: only if it is out of the view */
+            float x=M[12]*cm[0]+M[13]*cm[4]+M[14]*cm[8]+cm[12],y=M[12]*cm[1]+M[13]*cm[5]+M[14]*cm[9]+cm[13],z=M[12]*cm[2]+M[13]*cm[6]+M[14]*cm[10]+cm[14];
+            float sc=sqrtf(M[0]*M[0]+M[1]*M[1]+M[2]*M[2]),r=e->rad*(sc>0?sc:1)*1.6f+0.5f;
+            if(z>r&&x/z>r/z&&x/z<1-r/z&&y/z>r/z&&y/z<1-r/z)continue;
+        }
+        if(cast_n+e->ntri>cast_cap){int c=(cast_n+e->ntri)*2;float *q=realloc(cast,(size_t)c*36);if(!q)continue;cast=q;cast_cap=c;}
+        float *o=cast+cast_n*9;const float *s=e->tri;
+        for(int k=0;k<e->ntri*3;k++,s+=3,o+=3)for(int a=0;a<3;a++)o[a]=s[0]*M[a]+s[1]*M[4+a]+s[2]*M[8+a]+M[12+a];
+        cast_n+=e->ntri;
+    }
+    if(keep<cl_n)memset(&cl[keep],0,(cl_n-keep)*sizeof cl[0]);
+    cl_n=keep;cl_last=0;
+}
+static void light_scene_begin(void){
+    if(light_on<0){light_on=gpu3d_light_wanted();
+        float az=215,el=40;const char *e=getenv("GNOME_SUN");if(e&&*e)sscanf(e,"%f,%f",&az,&el);
+        az*=3.14159265f/180;el*=3.14159265f/180;sun_dir[0]=cosf(el)*sinf(az);sun_dir[1]=sinf(el);sun_dir[2]=cosf(el)*cosf(az);}
+    if(!light_on)return;
+    for(int k=0;k<16;k++)light_sc.cm[k]=real(camera+0xB0+k*4);
+    light_sc.vx=(float)vx;light_sc.vy=(float)vy;light_sc.vw=(float)vw;light_sc.vh=(float)vh;light_sc.wide=wide;light_sc.wide_y=wide_y;
+    memcpy(light_sc.sun,sun_dir,sizeof sun_dir);
+    uint32_t lut=MEM32(0x10849290);light_sc.fog_rgb=readable(lut,256)?palette[MEM8(lut+1)]&0xFFFFFF:0;
+    if(fog_z0<0){float far_=real(camera+0x70);if(!(far_>1&&far_<10000))far_=50;fog_z0=far_*0.4f;fog_z1=far_*0.98f;}
+    light_sc.fog_z0=fog_z0;light_sc.fog_z1=fog_z1;light_sc.fog_pixel=gpu3d_light_fog_pixel();
+    light_sc.casters=NULL;light_sc.ncasters=0;
+    memset(fz,0,sizeof fz);
+    gpu3d_light_set(&light_sc);set_class(LIGHT_NONE);
+}
+static void light_scene_end(void){
+    if(!light_on)return;
+    /* the depth cue's line, f = (z - z0) / (z1 - z0), from this scene's fogged polygons; smoothed over scenes */
+    double n=fz[0],var=n*fz[3]-fz[1]*fz[1];
+    if(n>=12&&var>1e-3*n*n){double b=(n*fz[4]-fz[1]*fz[2])/var,a=(fz[2]-b*fz[1])/n;
+        if(b>0.005){double z0=-a/b,z1=(1-a)/b;if(z0>-5&&z1>z0+3&&z1<1000){fog_z0+=(float)(z0-fog_z0)*0.2f;fog_z1+=(float)(z1-fog_z1)*0.2f;}}}
+    light_sc.fog_z0=fog_z0;light_sc.fog_z1=fog_z1;
+    casters_build();light_sc.casters=cast;light_sc.ncasters=cast_n;
+    gpu3d_light_set(&light_sc);light_sc.casters=NULL;light_sc.ncasters=0;
+}
 static void sky_quad(float x0,float y0,float x1,float y1,float u0,float v0,float u1,float v1,gpu3d_tex *t,uint32_t color){
     gpu3d_vertex q[4]={{x0,y0,0.99999f,1,color,0,u0,v0},{x1,y0,0.99999f,1,color,0,u1,v0},{x1,y1,0.99999f,1,color,0,u1,v1},{x0,y1,0.99999f,1,color,0,u0,v1}};
     uint16_t idx[6]={0,1,2,0,2,3};
     gpu3d_state st={.tex=t,.linear=1,.texop=t?1:0,.cull=1};
-    gpu3d_triangles(q,4,idx,6,&st);draws++;retain(q,4,&st);
+    set_class(LIGHT_NONE);gpu3d_triangles(q,4,idx,6,&st);draws++;retain(q,4,&st);
 }
 static void wide_sky(void){
     uint32_t b=MEM32(camera+0x94);if(!readable(b,24))return;
@@ -241,7 +354,7 @@ static int begin(void){
     memset(under,0,sizeof under);memset(under8,0,sizeof under8);
     for(int y=0;y<ch;y++)for(int x=0;x<cw;x++){uint8_t v=MEM8(p+y*pitch+x);under8[(y+vy)*W+x+vx]=v;under[(y+vy)*W+x+vx]=palette[v];}
     gpu3d_image img={.bits=under8,.w=W,.h=H,.pitch=W,.bpp=8,.pal=palette};
-    gpu3d_view(W,H,wide);gpu3d_begin(&img,-1);began=1;if(wide>1)wide_sky();return 1;
+    gpu3d_view(W,H,wide);light_scene_begin();gpu3d_begin(&img,-1);began=1;if(wide>1)wide_sky();return 1;
 }
 /* RW2's software rasterizers come in two sets (rw_gpu.c's WRAP list, rows 3-4: the z-buffered ones). The plain set draws
    in submission order and leaves the 16-bit z-buffer alone: terrain, ground, the ravine banks and most shadows. The z set
@@ -259,6 +372,19 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
     unsigned n=MEM8(p+0x3A);if(n<3||n>64||!readable(p,0x3C+n*4))return 0;
     uint32_t m=MEM32(p);if(!readable(m,40))return 0;
     unsigned mode=MEM32(m+24);int level=(mode&1)?(int)(MEM32(p+4)>>16):-1;if(level>31)level=31;
+    int nofog=light_on>0&&level<0;
+    if(light_on>0&&level>=0){   /* the depth cue: learn it, and with per-pixel fog draw the polygon unfogged */
+        float zs=0,zmin=1e30f;for(unsigned i=0;i<n;i++){uint32_t a=MEM32(p+0x3C+i*4);if(!readable(a,24))return 0;float z=real(a+20);zs+=z;if(z<zmin)zmin=z;}zs/=n;
+        if(zs<fog_z0-0.5f)material_learn(m,level);
+        int base=material_base(m);if(base<level)base=level<22?22:level;
+        if(level>=1&&level<base-1&&base>=18){double f=1-(double)level/base;fz[0]++;fz[1]+=zs;fz[2]+=f;fz[3]+=zs*zs;fz[4]+=zs*f;}
+        if(light_sc.fog_pixel){   /* the game's level is the shade times (1 - fog): divide the fog back out (the far end stays clamped,
+                                     the per-pixel fog covers it there) */
+            float fa=(zs-fog_z0)/(fog_z1-fog_z0),f=(zmin-fog_z0)/(fog_z1-fog_z0);f=f<0?0:f>0.8f?0.8f:f;
+            float fg=1-(float)level/(base>23?base:23),fc=fa<0?0:fa>1?1:fa;
+            if(fg<fc-0.15f||fg>fc+0.25f)nofog=1;   /* fogged unlike its depth says (backdrop mountains, full-shade far objects): leave it as the game drew it */
+            else{int u=(int)(level/(1-f)+0.5f);level=u>31?31:u;}}
+    }
     if(gnome_model_wanted()&&gnome_model_polygon(p,level)){if(!began&&!begin())return 0;return 1;}
     uint32_t t=MEM32(m+28),r=readable(t,24)?MEM32(t+20):0,tint=0xFFFFFFFFu;gpu3d_tex *tex=t?texture(t,level,&tint):NULL;if(t&&!tex)return 0;
     if(!began&&!begin())return 0;
@@ -289,6 +415,7 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
        (the ground is submitted first and mission 1-5's ravine banks, below it, are drawn over it; shadows lie on it with
        no depth fight); the z set tests LESS against depth cleared per clump and writes it. */
     int zb=z_buffered(cur_function);
+    if(light_on>0)set_class((mode==9?LIGHT_GLOW:clump_class(MEM32(p+0x34)))|(nofog||mode==9?LIGHT_NOFOG:0));
     gpu3d_state state={.tex=tex,.linear=1,.perspective=tex&&perspective_all&&enh?1:!!(mode&2),.colorkey=1,.texop=2,.cull=1,.ztest=zb,.zwrite=zb,.zfunc=2};
     float uv2[128];
     if(tex&&detail_on&&enh&&mode==2&&detail_texture()){
@@ -324,7 +451,8 @@ void gnome_gpu_live_zclear(uint32_t rect){
 void gnome_gpu_live_end(void){
     if(tracing())fprintf(stderr,"[gpu-trace] t=%lu end in_scene=%d began=%d draws=%u fallbacks=%u view=%d,%d %dx%d\n",GetTickCount(),in_scene,began,draws,fallbacks,vx,vy,vw,vh);
     if(!in_scene)return;in_scene=0;if(!began)return;
-    if(gnome_model_wanted()){gnome_model_view mvw={camera,(float)vx,(float)vy,(float)vw,(float)vh,wide,wide_y,model_emit};gnome_model_scene_draw(&mvw);}
+    if(gnome_model_wanted()){gnome_model_view mvw={camera,(float)vx,(float)vy,(float)vw,(float)vh,wide,wide_y,model_emit};set_class(LIGHT_OBJECT);gnome_model_scene_draw(&mvw);}
+    light_scene_end();
     uint32_t r=MEM32(camera+0xF4),pixels=MEM32(r),pitch=MEM32(r+16);
     /* With software skipped, the raster holds the under layer plus any polygon
        the GPU declined. Those differ from `under`; mark them so the composite
@@ -481,13 +609,13 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
     const char *kind=pending?"scene":"2d";
     if(!pending&&retained_valid&&state!=0){kind="replay";
         gpu3d_image background={.bits=under8,.w=W,.h=H,.pitch=W,.bpp=8,.pal=palette};
-        gpu3d_view(W,H,wide);gpu3d_begin(&background,-1);
+        gpu3d_view(W,H,wide);if(light_on>0)gpu3d_light_set(&light_sc);gpu3d_begin(&background,-1);
         for(unsigned j=0;j<retained_count;j++){retained_draw *d=&retained[j];uint16_t indices[186];int count=0;
             if(!d->count){clear_draw(&d->vertices[0]);continue;}
             for(unsigned k=1;k+1<d->count;k++){indices[count++]=0;indices[count++]=k;indices[count++]=k+1;}
-            gpu3d_triangles(d->vertices,d->count,indices,count,&d->state);
+            gpu3d_light_class(d->cls);gpu3d_triangles(d->vertices,d->count,indices,count,&d->state);
         }
-        model_replay();
+        gpu3d_light_class(LIGHT_OBJECT);model_replay();
         pending=1;
     }else if(state==0)retained_valid=0;
     memcpy(over,rgb,sizeof over);
@@ -516,6 +644,6 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
 }
 
 static void retain(const gpu3d_vertex *v,unsigned n,const gpu3d_state *state){
-    if(retained_count>=8192||n>64)return;retained_draw *d=&retained[retained_count++];d->count=n;memcpy(d->vertices,v,n*sizeof *v);d->state=*state;
+    if(retained_count>=8192||n>64)return;retained_draw *d=&retained[retained_count++];d->count=n;memcpy(d->vertices,v,n*sizeof *v);d->state=*state;d->cls=cur_cls;
     if(state->uv2){memcpy(d->uv2,state->uv2,n*2*sizeof *state->uv2);d->state.uv2=d->uv2;}
 }

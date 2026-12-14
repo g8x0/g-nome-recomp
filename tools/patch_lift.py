@@ -57,3 +57,30 @@ for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
     text = text.replace('RECOMP_CALL(sub_10020C60);', 'RECOMP_CALL(gnome_text_render);')
     path.write_text('void gnome_text_render(void);\n' + text)
     print('Installed text boundary:', path.name)
+# Every pack resource is loaded through ResLoadResource 0x10045893 (three callers); map mods swap a mission's
+# placement table for the editor's (native/mapmod.c gnome_res_load).
+for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_10045893);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_10045893);', 'RECOMP_CALL(gnome_res_load);')
+    path.write_text('void gnome_res_load(void);\n' + text)
+    print('Installed resource-load boundary:', path.name)
+# Photo mode and the spectator camera (native/freecam.c): RENDER's camera placement 0x10106198 (then the free camera
+# replaces it) and its per-object update 0x10128FB2 (skipped while photo mode freezes a single-player world).
+for path in (root / 'generated/render_r32').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_10106198);' not in text and 'RECOMP_CALL(sub_10128FB2);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_10106198);', 'RECOMP_CALL(gnome_view_camera);').replace('RECOMP_CALL(sub_10128FB2);', 'RECOMP_CALL(gnome_object_update);')
+    path.write_text('void gnome_view_camera(void);\nvoid gnome_object_update(void);\n' + text)
+    print('Installed camera and object-update boundaries:', path.name)
+# Every ExecStmt (0x1001F1F7) call in RTLIB32 goes through mapmod.c gnome_exec_stmt: when a statement of the
+# network setup screen's map lists ran for a new map's row, string 16 gets that map's name or description.
+for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_1001F1F7);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_1001F1F7);', 'RECOMP_CALL(gnome_exec_stmt);')
+    path.write_text('void gnome_exec_stmt(void);\n' + text)
+    print('Installed statement boundary:', path.name)

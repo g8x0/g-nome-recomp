@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "title": "Example G-Nome mod index (format reference, not the live list)",
+  "mods": [
+    {
+      "id": "example-texture-pack",
+      "name": "Example texture pack (replace me)",
+      "kind": "textures",
+      "version": "1.0.0",
+      "author": "rages4calm",
+      "description": "The shape of an entry: a zip of textures named like Textures\\Export, attached to a GitHub release. Replace this entry with real mods; MODDING.md, Sharing through the Mod browser, explains how.",
+      "page": "https://github.com/rages4calm/g-nome-recomp/blob/main/MODDING.md",
+      "min_gnome": "0.1.23",
+      "download": {
+        "url": "https://github.com/rages4calm/g-nome-recomp/releases/download/mods-example/example-texture-pack-1.0.0.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size": 1
+      }
+    }
+  ]
+}

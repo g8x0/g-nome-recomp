@@ -1,4 +1,4 @@
-using Companion.Launcher.Windows;
+﻿using Companion.Launcher.Windows;
 using Companion.Launcher.Core;
 using System.Text.Json;
 
@@ -9,6 +9,7 @@ internal static class Program
     {
         Portable.Apply();
         try {
+            if(ModTests.Run(args) is int modTest)return modTest;   /* tests: Mod browser, Script mods, Map mods (ModTests.cs) */
             var verify=Array.IndexOf(args,"--verify-install");
             if(verify>=0){var report=JsonSerializer.Serialize(GameInstallation.Verify(),new JsonSerializerOptions{WriteIndented=true});if(verify+1<args.Length)File.WriteAllText(args[verify+1],report);Console.WriteLine(report);return 0;}
             var reportTo=Array.IndexOf(args,"--bug-report-to");   /* tests: the report zip without dialogs */
@@ -23,6 +24,14 @@ internal static class Program
             if(setupFrom>=0)return 2;
             if(args.Contains("--update-test"))return Updater.Test(new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)));   /* tests: GNOME_UPDATE_FEED, no dialogs */
             if(Array.IndexOf(args,"--online-code-test")>=0){Application.EnableVisualStyles();Online.ShowCode(null,test:true);Console.WriteLine("online code dialog: ok");return 0;}   /* tests */
+            if(Array.IndexOf(args,"--lobby-test")>=0){   /* tests: the public list and a join's code from GNOME_ONLINE_RELAY, no game started */
+                var games=Lobby.ListAsync().GetAwaiter().GetResult();Console.WriteLine($"games: {games.Count} (this launcher v{Lobby.MyVersion})");
+                foreach(var g in games){Console.WriteLine($"  {g.Name} | {g.Map} | {Lobby.ModeName(g.Mode)} | {g.Players}/{g.Max} | {g.State} | v{g.Version}{(g.Version==Lobby.MyVersion?"":" (other version: Join blocked)")} | password {g.Password}");
+                    var pw=Environment.GetEnvironmentVariable("GNOME_LOBBY_TEST_PASSWORD")??"";
+                    try{var code=Lobby.CodeAsync(g,g.Password?pw:"").GetAwaiter().GetResult();var env=Lobby.Plan(new GameAdapter().ReadSettings(new GameAdapter().Profiles.Single()).Values,code).Environment!;Console.WriteLine($"    code: {code}; the game would start with GNOME_ONLINE={env["GNOME_ONLINE"]} GNOME_LIST={env["GNOME_LIST"]}");}catch(HttpRequestException e){Console.WriteLine("    join refused: "+e.Message);}}
+                return 0;}
+            var lobbyUi=Array.IndexOf(args,"--lobby-ui-test");   /* tests: the Browse public games dialog, saved as a PNG after its first refresh */
+            if(lobbyUi>=0&&lobbyUi+1<args.Length){Application.EnableVisualStyles();var a=new GameAdapter();Lobby.ShowAsync(null,a.ReadSettings(a.Profiles.Single()).Values,args[lobbyUi+1]).GetAwaiter().GetResult();return 0;}
             if(Array.IndexOf(args,"--host-info")>=0){Console.WriteLine("lan: "+string.Join(", ",Hosting.LanAddresses()));Console.WriteLine("firewall 47700: "+Firewall.Allowed(47700));return 0;}   /* tests */
             var firewall=Array.IndexOf(args,"--firewall");   /* elevated by Tools > Allow multiplayer through Windows Firewall */
             if(firewall>=0&&firewall+1<args.Length)return Firewall.Apply(int.TryParse(args[firewall+1],out var fwPort)?fwPort:0);
@@ -49,7 +58,7 @@ internal static class Program
         catch (Exception ex) {
             Directory.CreateDirectory(GameAdapter.UserRoot);
             File.AppendAllText(Path.Combine(GameAdapter.UserRoot, "desktop-error.log"), ex + Environment.NewLine);
-            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")&&!args.Contains("--add-scans")&&!args.Contains("--update-test")) MessageBox.Show(ex.Message, "G-Nome could not start");
+            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")&&!args.Contains("--add-scans")&&!args.Contains("--update-test")&&!args.Contains("--lobby-test")) MessageBox.Show(ex.Message, "G-Nome could not start");
             return 1;
         }
     }
