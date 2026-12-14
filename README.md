@@ -46,10 +46,8 @@
 **Multiplayer is back**
 - The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Two players on two PCs have played over the internet through Tailscale, and three players on one PC have been tested.
 - The dead "MPath MPlayer" service (Mplayer.com, closed in 2001) is hidden.
-- Free ways to play over the internet:
-  - a VPN app such as Tailscale or ZeroTier (the way to go if the host is on Starlink or another provider that shares one internet address between customers);
-  - the host's address or host name (a No-IP name works) typed into the launcher;
-  - optional automatic port opening on the host's router (UPnP).
+- **Online play by code**: the host gets a 6-letter code, friends type it in the launcher, and that's it. No port forwarding, no VPN, no accounts, and it works on Starlink and phone internet. The game's traffic goes through G-Nome's own free relay on Cloudflare.
+- Also possible: the host's address or host name typed into the launcher (with the port forwarded), automatic port opening on the host's router (UPnP), or a VPN app such as Tailscale or ZeroTier.
 - The research and test results are in [MULTIPLAYER.md](MULTIPLAYER.md).
 
 **A real launcher**
@@ -98,7 +96,7 @@ Every screenshot is a real capture of the running game or launcher (Hardware 3D)
 | Hardware 3D renderer | **Preview**: all missions pass, but it has not had as much play as the original renderer |
 | Controller | **Works** |
 | LAN multiplayer, 2-3 players on one PC | **Works**: lobby, launch, players see each other, weapon fire replicates |
-| Multiplayer between two PCs over the internet | **Works over Tailscale** (two players, December 2026). Port forwarding and UPnP still need testing |
+| Multiplayer between two PCs over the internet | **Online play by code**: a full match tested through the live relay. Also played over Tailscale between two homes (December 2026) |
 | Deathmatch damage, kills, score screen | **Needs more testing**: one match has been played between two PCs |
 | Clean-machine testing | **Not done yet** |
 | Public download | **Beta**: [GNome.exe](https://github.com/rages4calm/g-nome-recomp/releases/latest), sets itself up from your own CD |
@@ -122,11 +120,11 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **"Windows protected your PC" (SmartScreen).** It shows for new programs that aren't code-signed, not because anything is wrong. Click *More info*, then *Run anyway*. Only do that for a copy downloaded from this repo's Releases page.
 - **Antivirus.** A few antivirus programs flag new, unsigned games. If yours quarantines `GNome.exe` or `GNomeNative.exe`, restore it, allow it, and tell us in an issue.
 - **Music.** The soundtrack is CD audio. It's copied from a real CD in a drive or a `.cue` dump. A lone `.iso` or mounted image has no music; the game plays fine without it, just silently. Run *Game setup* again later to add it.
-- **Multiplayer.** To host, use *Tools > Allow multiplayer through Windows Firewall* once (it keeps working after updates), then *Tools > What do I tell players?* for the address and port to give out (TCP and UDP 47700). There is no address box in the game: joiners type the host's address in the launcher, *Multiplayer > Join a game at*. Both players need the same *Network port*. On Starlink, a phone connection or any other provider that shares one internet address between customers, port forwarding can't work: use Tailscale instead (free, about five minutes). The step-by-step guide is in [MULTIPLAYER.md](MULTIPLAYER.md#playing-over-the-internet).
+- **Multiplayer over the internet.** Host: *Multiplayer > Online play > Host an online game*, press Play, then in the game *Network > Host > Internet TCP/IP*. *Tools > Online game code* shows your code and copies it. Friends: *Online play > Join an online game*, type the code in *Online game code*, press Play, then *Network > Join > Internet TCP/IP*. Nothing else to set up. On the same home network, leave *Online play* off: *Network > Join* finds the game by itself (the host may need *Tools > Allow multiplayer through Windows Firewall* once). More in [MULTIPLAYER.md](MULTIPLAYER.md#playing-over-the-internet).
 - **Where things are.** Everything (the game files copied from your CD, saves, settings, logs) goes in a **`GNome Data`** folder right next to `GNome.exe`. Keep the two together. If that folder can't be written (for example under Program Files), it uses `%LOCALAPPDATA%\GNomeStatic` instead. Saves can also go anywhere you like: *Saves > Save folder*.
 - **Manual.** *Manual & extras* in the launcher shows the game's README and the installer art from your own CD. Scans of the printed manual, reference card and box are available [here (MediaFire)](https://www.mediafire.com/file/rmtgbcjkxwo0y9x/G-Nome_Manual_%26_Box_Scans_%26_Ref_Sheet.zip/file); this project doesn't host them. Download the zip, then *Tools > Add the manual scans* adds it to Manual & extras. The launcher itself never downloads or uploads them.
 - **Controller.** Any Xbox-style pad works. Every button and trigger can be remapped on the launcher's *Controls* page.
-- **Playing in a window or on another monitor.** *Display > Keep playing when you click away* keeps the game running, with sound, when you click elsewhere. Off, it pauses and goes quiet like the 1997 game.
+- **Playing in a window or on another monitor.** *Display > Keep playing when you click away* keeps the game running, with its music, when you click elsewhere. It is on for new installs from 0.1.14; turn it off to pause and go quiet like the 1997 game.
 - **Wide screens.** *Display > Wide screens*: the original 4:3 picture with bars, *Stretch to fill*, or *True widescreen*, which shows more of the world at the sides (and above and below the cockpit at the sides) with the 4:3 cockpit and HUD in the middle. True widescreen needs *Graphics > 3D renderer > Hardware 3D*; targeting and the HUD work exactly as in 4:3.
 - **Mods.** Textures, 3D models, 2D art and movies: see [MODDING.md](MODDING.md). The launcher's *Mods* page has every option, and *Tools* opens the mods folder and the guide.
 - **Updates.** From 0.1.3 on, the launcher checks GitHub when it opens and offers new versions. An update replaces `GNome.exe` where it is (checked against GitHub's published SHA-256 first) and leaves `GNome Data` alone. *Tools > Check for updates* checks on demand.

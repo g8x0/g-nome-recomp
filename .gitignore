@@ -15,3 +15,7 @@ __pycache__/
 *.bmp
 /release/
 GNome Data/
+
+# The online relay (Cloudflare Worker): local wrangler state
+/relay/node_modules/
+/relay/.wrangler/

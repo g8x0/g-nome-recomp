@@ -4,7 +4,21 @@ Research notes, 2026-12-12. Constraint from the owner and the streamer: **nobody
 
 ## Playing over the internet
 
-A players' guide, from the first game between two homes (2026-12-13). Both players need G-Nome 0.1.11 or later.
+### Online play by code (recommended, from 0.1.14)
+
+Works from any connection, Starlink and phone internet included, with no port forwarding, no VPN and no accounts. Everyone needs G-Nome 0.1.14 or later.
+
+1. **Host:** in the launcher, *Multiplayer > Online play > Host an online game*. *Tools > Online game code* shows your 6-letter code and copies it: send it to your friends. It stays the same each time you host, and the same tool makes a new one.
+2. **Host:** press Play, then in the game *Network > Host > Internet TCP/IP*, set up the game, and wait in the lobby.
+3. **Friends:** *Multiplayer > Online play > Join an online game*, type the code in *Online game code*, press Play, then *Network > Join > Internet TCP/IP*. The host's game appears in the list.
+
+How it works: each game opens one encrypted connection out to G-Nome's relay (a Cloudflare Worker, source in [`relay/`](relay/)), which passes the game's DirectPlay messages between the host and the joiners who used the same code. Nothing comes in from outside, so routers and carrier-grade NAT don't matter. The relay keeps and logs nothing about players. A two-player match measured about 180 relay messages a minute. The free plan's daily allowance of 100,000 requests (20 WebSocket messages count as one) covers that many times over; its other daily limit, running time, is the one that would be reached first, at roughly a day's worth of game time spread over all players (an estimate). If it runs out, games fail until the next day; nothing is charged.
+
+The game's log (`GNome Data\Logs\runtime-*.log`) shows each step: `[online] hosting the online game K7Q2MX`, `player 1 joined over the internet`; on the joiner `connected to the relay`, `found the host's game`, or `no game is hosted with that code yet`.
+
+### Other ways
+
+Notes from the first game between two homes (2026-12-13), before online play existed:
 
 **First, can the host take connections from the internet at all?** Not if their internet provider shares one public address between many customers ("CGNAT"). Starlink does this, so do phone and 5G home internet and some cable and fibre providers. Port forwarding can't help then, however it is set up. Use Tailscale below. Tailscale also avoids touching the router, so it is the easiest way for everyone.
 
@@ -131,6 +145,16 @@ Tools for this: `tools/net_duo.py`, plus `tools/script_probe.py` (each copy is m
 - **Upstream.** `upstream/pcrecomp-dplay32-enum-address-types.patch` is the lobby `EnumAddressTypes` fix for pcrecomp's `dplay32`. It was merged upstream as pcrecomp `0209135` ([sp00nznet/pcrecomp#272](https://github.com/sp00nznet/pcrecomp/pull/272), 2026-12-13). G-Nome still pins pcrecomp `e3a44f0`, so the copy in `native/main.c` stays until the pin moves past `0209135`; then it and this patch file can go.
 
 Still needs people: deathmatch damage, kills and the score screen between humans; a router with UPnP on. (Two PCs over Tailscale between two homes: done 2026-12-13, below.) Invite codes (stage 4) need a Cloudflare account and are not started.
+
+## Online play through a relay (2026-12-14)
+
+Port forwarding failed and the owner would not require VPN software, so the internet path is built in. Researched first (17 projects): every port that connects players without a VPN ends in a relay, because hole punching alone cannot be relied on when both players are behind carrier-grade NAT (Starlink). NineBreaker-PC uses Epic Online Services; cps2recomp a Cloudflare Worker for codes plus Cloudflare TURN; ssbu-recomp its own relay on an Oracle VM; the owner's own Zelda co-op a Cloudflare Quick Tunnel from the host. Chosen: a Cloudflare Worker with one Durable Object per code (free plan, one account, the project owner's; players have none). It is MIT, needs no SDK, and its address never changes.
+
+- **Relay** (`relay/src/index.js`, deployed as `g-nome-relay.gnome-play.workers.dev`): `/room/CODE/host` and `/room/CODE/join` WebSockets. Joiner frames are `[type][payload]`, host frames `[type][peer][payload]` (OPEN, DATA, CLOSE, QUERY, ANSWER, PING). One host per code, up to 15 joiners; a joiner with no host gets 404. Hibernatable WebSockets, SQLite-backed class (the free plan's only kind). Its routing checks (13) pass locally under `wrangler dev` and against the live Worker.
+- **Bridge** (`native/online.c`, in the game process, WinHTTP's WebSocket, no new library): the pinned dplay32 is unchanged. A joiner's bridge listens on a free loopback port P (TCP and UDP) and points the game's search there (`PCRECOMP_DPLAY_HOST=127.0.0.1`, `PCRECOMP_DPLAY_PORT=P`); the host's answer comes back with its last DWORD (the port) set to P. The host's bridge asks the host game's UDP port on 127.0.0.1 for each question and opens one loopback TCP connection to it per joiner. It reconnects to the relay on its own, sends a ping every 20 s, and logs messages per minute.
+- **Launcher**: *Multiplayer > Online play* (`GNOME_ONLINE=host:CODE` / `join:CODE`), *Online game code*, and *Tools > Online game code* (the host's code lives in `GNome Data\Online\host-code.txt`). `GNOME_ONLINE_RELAY` overrides the relay address.
+- **Tests**: `tools/net_duo.py` now takes per-copy settings (`NET_DUO_HOST_GNOME_ONLINE=...`). Two copies on one PC, with no direct path between them (the joiner searched only its bridge's port), went lobby, chat, launch, Last Defense with both cockpits live and the host's mech in the joiner's view, then the score screen: first through a local relay, then through the live one. Traffic over the whole match: host about 150 messages a minute out and 25 in, joiner about 30 out and 140 in.
+- **Not yet tested**: two real homes, more than two players through the relay, a relay drop in the middle of a match (the bridge reconnects, but DirectPlay's connection ends).
 
 ## First game between two homes (2026-12-13)
 

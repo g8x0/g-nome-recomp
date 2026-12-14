@@ -409,6 +409,7 @@ int main(int argc, char **argv) {
     {extern void gnome_playtest_init(void);gnome_playtest_init();}
     {extern void gnome_gamepad_init(void);gnome_gamepad_init();}
     {extern void gnome_mouselook_init(void);gnome_mouselook_init();}
+    {extern void gnome_online_init(void);gnome_online_init();}   /* online.c: play through the relay */
     gnome_probe_input_init();
     if(!gnome_profile_init()){fprintf(stderr,"Cannot initialize the G-Nome user profile.\n");return 5;}
     {void gnome_filetrace_init(void);gnome_filetrace_init();}

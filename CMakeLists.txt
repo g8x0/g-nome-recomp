@@ -8,7 +8,7 @@ endif()
 set(PC "${CMAKE_CURRENT_SOURCE_DIR}/.tools/pcrecomp")
 file(GLOB_RECURSE LIFTED CONFIGURE_DEPENDS "generated/*.c")
 list(FILTER LIFTED EXCLUDE REGEX "/bootstrap/")
-add_executable(GNomeNative native/main.c native/graphics.c native/rw_gpu.c native/rw_gpu_live.c native/profile.c native/window.c native/probe_input.c native/gamepad.c native/mouselook.c native/playtest.c native/profiler.c native/env.c native/texmod.c native/filetrace.c native/upnp.c native/crash.c native/audio.cpp native/moviemod.cpp native/widescreen.c native/modelmod.c native/artmod.c ${LIFTED}
+add_executable(GNomeNative native/main.c native/graphics.c native/rw_gpu.c native/rw_gpu_live.c native/profile.c native/window.c native/probe_input.c native/gamepad.c native/mouselook.c native/online.c native/playtest.c native/profiler.c native/env.c native/texmod.c native/filetrace.c native/upnp.c native/crash.c native/audio.cpp native/moviemod.cpp native/widescreen.c native/modelmod.c native/artmod.c ${LIFTED}
   native/runtime.c
   ${PC}/runtime/native32/modules32.c
   "${CMAKE_CURRENT_SOURCE_DIR}/build/dplay32.c"
@@ -37,7 +37,7 @@ if(NOT GNOME_GEN_OPT)
   set_source_files_properties(${LIFTED} PROPERTIES COMPILE_OPTIONS /Od)
 endif()
 target_link_options(GNomeNative PRIVATE /MAP /BASE:0x60000000 /DYNAMICBASE:NO /STACK:262144 /NXCOMPAT /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
-target_link_libraries(GNomeNative PRIVATE dbghelp kernel32 user32 gdi32 advapi32 shell32 ole32 oleaut32 winmm uuid ws2_32 comdlg32 xaudio2 windowscodecs)
+target_link_libraries(GNomeNative PRIVATE dbghelp kernel32 user32 gdi32 advapi32 shell32 ole32 oleaut32 winmm uuid ws2_32 comdlg32 xaudio2 windowscodecs winhttp)
 include(${PC}/cmake/pcrecomp_present.cmake)
 pcrecomp_present(GNomeNative)
 get_target_property(GNOME_SOURCES GNomeNative SOURCES)

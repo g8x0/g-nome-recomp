@@ -38,6 +38,10 @@ def main():
         folder = output / side; (folder / 'frames').mkdir(parents=True, exist_ok=True)
         env = os.environ.copy(); env['PCRECOMP_DPLOG'] = '1'; env['GNOME_MULTI_INSTANCE'] = '1'
         env['PRESENT_SHOT'] = str(folder / 'frames' / 's')
+        # Per-copy settings, e.g. NET_DUO_HOST_GNOME_ONLINE=host:CODE sets GNOME_ONLINE for the host only.
+        for k, v in os.environ.items():
+            pre = 'NET_DUO_' + side.upper() + '_'
+            if k.upper().startswith(pre): env[k[len(pre):]] = v
         procs.append((folder, subprocess.Popen([sys.executable, str(root / 'script_probe.py'), str(folder), script, *(['--fullscreen'] if '--fullscreen' in sys.argv else [])], env=env)))
     for folder, proc in procs:
         proc.wait(); crop(folder)

@@ -13,9 +13,9 @@ internal static class Hosting
         var lan = LanAddresses();
         var text = "Hosting G-Nome: Network > Host > Internet TCP/IP, then wait in the game's lobby.\n\n" +
                    $"Port: {port} (TCP and UDP). Every player uses the same port.\n\n" +
-                   "On the same home network: players leave Host address empty, or type " + (lan.Count > 0 ? string.Join(" or ", lan) : "this PC's address") + ".\n\n" +
+                   "On the same home network: players leave Join a game at empty, or type " + (lan.Count > 0 ? string.Join(" or ", lan) : "this PC's address") + ".\n\n" +
                    "Windows Firewall: " + (Firewall.Allowed(port) ? "allowed." : "not set up yet. Use Tools > Allow multiplayer through Windows Firewall.") + "\n\n" +
-                   "Over the internet: players type your internet address in Multiplayer > Host address. Look it up now? This asks Cloudflare (cloudflare.com) which address your connection comes from.";
+                   "Over the internet: players type your internet address in Multiplayer > Join a game at. Look it up now? This asks Cloudflare (cloudflare.com) which address your connection comes from.";
         var answer = MessageBox.Show(owner, text, "What do I tell players?", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         string copy = lan.Count > 0 ? lan[0] : "";
         if (answer == DialogResult.Yes)
@@ -29,10 +29,10 @@ internal static class Hosting
             copy = ip;
             var ipv6 = IPAddress.TryParse(ip, out var parsed) && parsed.AddressFamily == AddressFamily.InterNetworkV6;
             MessageBox.Show(owner,
-                $"Your internet address: {ip}\nPort: {port} (TCP and UDP)\n\nCopied to the clipboard: send it to the players joining. They type it in the launcher, Multiplayer > Host address.\n\n" +
+                $"Your internet address: {ip}\nPort: {port} (TCP and UDP)\n\nCopied to the clipboard: send it to the players joining. They type it in the launcher, Multiplayer > Join a game at.\n\n" +
                 $"For it to work, your router must forward port {port}, TCP and UDP, to this PC" + (lan.Count > 0 ? $" ({lan[0]})" : "") +
-                ", or turn on Multiplayer > Open the port on my router when hosting. Some internet providers share one address between customers (CGNAT); then forwarding cannot work and a VPN such as Tailscale or ZeroTier is the way." +
-                (ipv6 ? "\n\nThis is an IPv6 address: G-Nome multiplayer uses IPv4, so use a VPN, or ask your provider for an IPv4 address." : ""),
+                ", or turn on Multiplayer > Open the port on my router when hosting. Some internet providers (Starlink, phone internet) share one address between customers; then forwarding cannot work: use Multiplayer > Online play instead." +
+                (ipv6 ? "\n\nThis is an IPv6 address: G-Nome multiplayer uses IPv4, so use Multiplayer > Online play instead." : ""),
                 "What do I tell players?", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         if (copy.Length > 0) try { Clipboard.SetText(copy); } catch (System.Runtime.InteropServices.ExternalException) { }
