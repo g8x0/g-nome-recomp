@@ -25,8 +25,14 @@ static SHORT WINAPI probe_async_key(int key) {
     if(gnome_pad_pressed(key))v|=1;
     return gnome_playtest_key(key,v,1);
 }
+int gnome_probe_isolated(void){return probe_mode;}
+/* A key or mouse button the player holds: the probe's held keys in an isolated test, else the
+   keyboard and mouse themselves (not the gamepad's keys). */
+int gnome_key_physical(int vk){if(vk<0||vk>=256)return 0;return probe_mode?held[vk]!=0:(GetAsyncKeyState(vk)&0x8000)!=0;}
+int gnome_mouselook_on(void);int gnome_mouselook_message(MSG *m);
 static LRESULT WINAPI probe_dispatch(const MSG *message) {
     if(gnome_playtest_message(message))return 0;
+    MSG copy;if(message&&gnome_mouselook_on()){copy=*message;if(gnome_mouselook_message(&copy))return 0;message=&copy;}
     if(!probe_mode)return DispatchMessageA(message);
     if(message&&message->message==WM_APP+0x47&&message->wParam<256){unsigned key=(unsigned)message->wParam;held[key]=message->lParam!=0;if(held[key])pressed[key]=1;return 0;}
     if(message&&message->message==WM_APP+0x48){gnome_probe_capture((unsigned)message->wParam);return 0;}
@@ -49,5 +55,5 @@ void gnome_probe_input_init(void) {
        native32_redirect("joyGetDevCapsA",joy_trace_caps);native32_redirect("joySetCapture",joy_trace_capture);fprintf(stderr,"[joy] tracing winmm joystick calls\n");}}
     const char *mode=getenv("GNOME_NATIVE_PROBE");probe_mode=mode&&!strcmp(mode,"isolated");
     if(probe_mode||gnome_gamepad_active()||gnome_playtest_active()){native32_redirect("GetKeyState",probe_key);native32_redirect("GetAsyncKeyState",probe_async_key);}
-    if(probe_mode||gnome_playtest_active())native32_redirect("DispatchMessageA",probe_dispatch);
+    if(probe_mode||gnome_playtest_active()||gnome_mouselook_on())native32_redirect("DispatchMessageA",probe_dispatch);
 }

@@ -247,12 +247,14 @@ static void gn_join_session(void) {
    entry, but its empty row could still be clicked and opened the dead service's "Connect to Mplayer"
    dialog. Return 0, which NETGN treats as "not launched", without loading Mpn.dll. cdecl, no arguments. */
 void gn_mplayer_gone(void) { g_eax = 0; g_esp += 4; }
+int gnome_mouselook_on(void);void gn_check_action(void);
 recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x10202359u) return gn_enum_providers;
     if (va == 0x10202E79u) return gn_create_session;
     if (va == 0x10202AC2u) return gn_enum_sessions;
     if (va == 0x10202CC7u) return gn_join_session;
     if (va == 0x1001AF10u) return gn_run_msg;
+    if (va == 0x1010C631u && gnome_mouselook_on()) return gn_check_action;   /* RENDER's CheckActionState: mouselook.c */
     recomp_func_t f = nettrace_lookup(va); return f ? f : gnome_graphics_lookup(va);
 }
 /* recomp_types.h's recomp_is_import: an indirect call to anything outside the
@@ -369,6 +371,7 @@ int main(int argc, char **argv) {
     gnome_window_init();
     {extern void gnome_playtest_init(void);gnome_playtest_init();}
     {extern void gnome_gamepad_init(void);gnome_gamepad_init();}
+    {extern void gnome_mouselook_init(void);gnome_mouselook_init();}
     gnome_probe_input_init();
     if(!gnome_profile_init()){fprintf(stderr,"Cannot initialize the G-Nome user profile.\n");return 5;}
     {void gnome_filetrace_init(void);gnome_filetrace_init();}

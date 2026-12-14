@@ -152,6 +152,8 @@ For developers. You need Windows, an image of your own CD in `G-Nome Disc Dump/`
 | F1 / F2 | Network chat | Esc | Leave the mission |
 | F11 | Fullscreen | | |
 
+**MechWarrior-style controls** (launcher: *Controls > MechWarrior-style mouse and WASD*, off by default), like MechWarrior Online and MechWarrior 5: the mouse twists the torso and aims, W/S throttle, A/D turn, left and right mouse buttons fire weapons 1 and 2. Auto-Tracking, Auto-Pilot and Next Waypoint move from W, A, S to T, G, N; every other key stays. The pointer is held in the game during a mission and let go in menus or when you switch windows.
+
 ## How it works
 
 1. **Recompile.** pcrecomp disassembles each original 32-bit module and lifts every function to C. The C runs on pcrecomp's runtime, which provides the Windows and DirectX pieces the game uses, DirectPlay included.
