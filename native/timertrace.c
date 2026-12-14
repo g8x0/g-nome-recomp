@@ -19,6 +19,8 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+const char *gnome_test_env(const char *name);   /* crash.c: test switches, automated test runs only */
 #include <stdlib.h>
 #include <string.h>
 #include "recomp_types.h"
@@ -116,7 +118,7 @@ static uint32_t seen_unit[32], seen_owner[32], killed[8]; static DWORD seen_at[3
 static void test_getprop(void) {
     uint32_t unit = MEM32(g_esp + 8), prop = MEM32(g_esp + 12);
     sub_1011271E();
-    if (prop == 77 && g_eax && getenv("GNOME_TEST_KILL")) {
+    if (prop == 77 && g_eax && gnome_test_env("GNOME_TEST_KILL")) {
         for (int i = 0; i < 32; i++) if (seen_unit[i] == unit || !seen_unit[i]) { seen_unit[i] = unit; seen_owner[i] = g_eax; seen_at[i] = timeGetTime(); break; }
     }
 }
@@ -130,13 +132,13 @@ static void trace_getprop(void) {
     if ((int)prop == want && RT() && obj == G(973)) last = g_eax;
 }
 recomp_func_t gnome_test_kill_lookup(uint32_t va) {
-    static int on = -1; if (on < 0) { const char *e = getenv("GNOME_TEST_KILL"), *t = getenv("GNOME_TRACE_PROP"); on = (e && atoi(e) > 0) || t; }
+    static int on = -1; if (on < 0) { const char *e = gnome_test_env("GNOME_TEST_KILL"), *t = getenv("GNOME_TRACE_PROP"); on = (e && atoi(e) > 0) || t; }
     return on && va == 0x1011271Eu ? trace_getprop : NULL;
 }
 void gnome_test_kill_tick(void) {
     static int armed = -1, nk, next_k; static DWORD start, at[8]; static char by[8][16];
     if (armed < 0) {
-        const char *e = getenv("GNOME_TEST_KILL"), *k = getenv("GNOME_TEST_KILL_BY");
+        const char *e = gnome_test_env("GNOME_TEST_KILL"), *k = gnome_test_env("GNOME_TEST_KILL_BY");
         while (e && *e && nk < 8) { int v = atoi(e); if (v > 0) { at[nk] = (DWORD)v * 1000u; by[nk][0] = 0; nk++; } e = strchr(e, ','); if (e) e++; }
         for (int i = 0; k && *k && i < nk; i++) { const char *c = strchr(k, ','); size_t n = c ? (size_t)(c - k) : strlen(k); if (n > 15) n = 15; memcpy(by[i], k, n); by[i][n] = 0; k = c ? c + 1 : NULL; }
         armed = nk > 0;

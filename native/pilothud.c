@@ -31,6 +31,8 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+const char *gnome_test_env(const char *name);   /* crash.c: test switches, automated test runs only */
 #include <stdlib.h>
 #include <string.h>
 #include "recomp_types.h"
@@ -123,6 +125,10 @@ static uint32_t box_bitmap;                 /* the bitmap we framed; re-rendered
 static uint32_t text_slot(void) { uint32_t id = 972; g_esp = stack_top - 0x200u; return call(sub_1001182D, 1, &id); }
 static void boxed_text(int col) {
     uint32_t slot = text_slot(), obj = slot ? MEM32(slot + 8) : 0;
+    if (slot && !obj) {                     /* the first text_set creates 972's text object: make it, then size the box */
+        run(st_text, sizeof st_text);
+        slot = text_slot(); obj = slot ? MEM32(slot + 8) : 0;
+    }
     uint32_t ow = 0, oh = 0, of = 0;
     if (obj) { ow = MEM32(obj + 0x3A); oh = MEM32(obj + 0x3E); of = MEM32(obj + 0x42); MEM32(obj + 0x3A) = BOX_W; MEM32(obj + 0x3E) = BOX_H; MEM32(obj + 0x42) = of | 0x20u; }
     uint8_t c[sizeof st_color]; memcpy(c, st_color, sizeof c); c[6] = (uint8_t)col;
@@ -133,6 +139,7 @@ static void boxed_text(int col) {
     box_bitmap = 0;
     if (!bm) return;
     uint32_t w = MEM32(bm + 4), stride = MEM32(bm + 8), h = MEM32(bm + 0xC), px = MEM32(bm + 0x20);
+    if (getenv("GNOME_TRACE_PILOT")) { fprintf(stderr, "[pilot-trace] box bitmap %ux%u (obj width was %u, set %d)\n", w, h, ow, BOX_W); fflush(stderr); }
     if (!px || w < 3 || h < 3 || w > 640 || h > 64 || stride < w) return;
     for (uint32_t y = 0; y < h; y++)
         for (uint32_t x = 0; x < w; x++) {
@@ -155,7 +162,7 @@ static hit_t hits[8]; static int nhits = -1;
 static void test_hits(uint32_t unit, int32_t t85, DWORD on_foot_ms) {
     if (nhits < 0) {
         nhits = 0;
-        const char *e = getenv("GNOME_TEST_PILOT_HIT");
+        const char *e = gnome_test_env("GNOME_TEST_PILOT_HIT");
         while (e && *e && nhits < 8) {
             hit_t h = {0, 1, 0};
             if (sscanf(e, "%d:%d:%d", &h.at, &h.part, &h.dmg) == 3) hits[nhits++] = h;
@@ -205,8 +212,17 @@ void gnome_pilothud_tick(void) {
 
     int on_foot = unit && !G(2367) && !G(1828) && getprop(unit, 0) < 100;
     int32_t t85 = on_foot ? getprop(unit, 85) : 0;
+    {   /* GNOME_TRACE_PILOT=1: what the readout sees, whenever it changes */
+        static int tr = -1; static uint32_t lu, l2367, l1828; static int32_t lcls = -2, lt85 = -2;
+        if (tr < 0) { const char *e = getenv("GNOME_TRACE_PILOT"); tr = e && *e == '1'; }
+        int32_t cls = unit ? getprop(unit, 0) : -1;
+        if (tr && (unit != lu || G(2367) != l2367 || G(1828) != l1828 || cls != lcls || t85 != lt85)) {
+            fprintf(stderr, "[pilot-trace] unit %u class %d G2367 %u G1828 %u t85 %d shown %d\n", unit, cls, G(2367), G(1828), t85, shown); fflush(stderr);
+            lu = unit; l2367 = G(2367); l1828 = G(1828); lcls = cls; lt85 = t85;
+        }
+    }
     if (on_foot && t85) {
-        if (unit != last_unit) foot_since = now;
+        if (unit != last_unit) { foot_since = now; shown = 0; }   /* a new pilot (a respawn): the game reset the HUD sprites, so draw it all again */
         test_hits(unit, t85, now - foot_since);
         int rows = tdim(t85, 0), first = rows > 1 ? 1 : 0;
         if (rows > 64) rows = 64;

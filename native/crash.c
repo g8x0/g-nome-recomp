@@ -10,6 +10,8 @@
 #include <dbghelp.h>
 #include <signal.h>
 #include <stdio.h>
+#include <string.h>
+const char *gnome_test_env(const char *name);   /* crash.c: test switches, automated test runs only */
 #include <stdlib.h>
 #include <stdint.h>
 
@@ -92,9 +94,26 @@ void gnome_crash_init(void) {
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     _set_invalid_parameter_handler(on_invalid_parameter);
     /* GNOME_TEST_CRASH=1 crashes on purpose, a few seconds in, to test this path. */
-    const char *t = getenv("GNOME_TEST_CRASH");
+    const char *t = gnome_test_env("GNOME_TEST_CRASH");
     if (t && *t == '1') { extern void gnome_crash_test_arm(void); gnome_crash_test_arm(); }
 }
 
 static DWORD WINAPI crash_later(void *unused) { (void)unused; Sleep(6000); *(volatile int *)(uintptr_t)8 = 1; return 0; }
 void gnome_crash_test_arm(void) { HANDLE h = CreateThread(NULL, 0, crash_later, NULL, 0, NULL); if (h) CloseHandle(h); }
+
+/* Test switches (GNOME_TEST_KILL, GNOME_TEST_PILOT_HIT, GNOME_TEST_KOTH, GNOME_TEST_CRASH, ...) force
+   situations for the automated tests: kills, damage, the Citadel. They are read only when the game
+   runs on a test desktop made by tools/hidden_run.py ("MickeyABC.Tests.<pid>") as an isolated probe,
+   never in a normal launch, so nobody can use them to force kills in a real match. */
+const char *gnome_test_env(const char *name) {
+    static int allowed = -1;
+    if (allowed < 0) {
+        char desk[128] = {0}; DWORD n = 0;
+        HDESK d = GetThreadDesktop(GetCurrentThreadId());
+        allowed = getenv("GNOME_NATIVE_PROBE") && d && GetUserObjectInformationA(d, UOI_NAME, desk, sizeof desk - 1, &n)
+                  && !strncmp(desk, "MickeyABC.Tests.", 16);
+        if (!allowed) for (const char *const *v = (const char *const[]){"GNOME_TEST_KILL", "GNOME_TEST_PILOT_HIT", "GNOME_TEST_KOTH", "GNOME_TEST_CRASH", NULL}; *v; v++)
+            if (getenv(*v)) { fprintf(stderr, "[test] %s ignored: test switches work only in automated test runs\n", *v); fflush(stderr); }
+    }
+    return allowed ? getenv(name) : NULL;
+}

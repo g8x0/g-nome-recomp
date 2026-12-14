@@ -22,6 +22,8 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+const char *gnome_test_env(const char *name);   /* crash.c: test switches, automated test runs only */
 #include <stdlib.h>
 #include <string.h>
 #include "recomp_types.h"
@@ -251,7 +253,7 @@ static int timer_pending(uint32_t id) {                            /* RTLIB32's 
 
 static void koth_test(uint32_t nfp, int32_t now) {
     static int board = -2, leave = -1;
-    if (board == -2) { const char *e = getenv("GNOME_TEST_KOTH"); board = -1; if (e && *e) { board = atoi(e); const char *c = strchr(e, ','); if (c) leave = atoi(c + 1); } }
+    if (board == -2) { const char *e = gnome_test_env("GNOME_TEST_KOTH"); board = -1; if (e && *e) { board = atoi(e); const char *c = strchr(e, ','); if (c) leave = atoi(c + 1); } }
     uint32_t id = 0;
     if (board > 0 && now >= board) {
         fprintf(stderr, "[koth-test] second %d: unit %u boards the Citadel %u\n", now, G(973), G(397)); fflush(stderr);
