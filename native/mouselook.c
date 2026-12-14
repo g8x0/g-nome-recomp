@@ -66,6 +66,16 @@ static int axis_dir(axis *a) {
 }
 static void axis_reset(axis *a) { InterlockedExchange(&a->counts, 0); a->held_ms = 0; a->dir = 0; a->last = 0; a->decided = 0; }
 
+/* The game sent the torso back to centre (Space: script 1965, seen in main.c as SetTargetTwistAngle(player, 0)).
+   Hold time the mouse bought before that is dropped: spent afterwards, it twisted the torso and tilted the guns
+   straight off the centre again (measured: a 3000-count flick, then Space, ended 26 degrees off; pitch went to
+   its 14 degree limit). Motion after the press counts as usual. Game thread, like axis_dir. */
+void gnome_mouselook_recentred(void) {
+    if (!on) return;
+    axis_reset(&ax_x); axis_reset(&ax_y);
+    if (trace) fprintf(stderr, "[mouselook] recentred: mouse motion so far dropped\n");
+}
+
 static int button(int left) {
     int vk = left ? VK_LBUTTON : VK_RBUTTON;
     if (!gnome_probe_isolated() && GetSystemMetrics(SM_SWAPBUTTON)) vk = left ? VK_RBUTTON : VK_LBUTTON;

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Companion.Launcher.Core;
 
 internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagnostics
@@ -60,6 +60,8 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
             PadButton("ls", "Left stick click", "none"), PadButton("rs", "Right stick click", "none"),
             new("diagnostics.recorder", "Diagnostics", "Playtest recorder", OptionKind.Boolean, OptionValue.From(false),
                 "Records inputs and memory hashes while you play. Ctrl+Shift+B marks a bug (screenshot and clip), Ctrl+Shift+N adds a note, Ctrl+Shift+E copies a report for the developer. Files go to Diagnostics in the GNome Data folder."),
+            new("gameplay.smart-ai", "Gameplay", "Smarter AI in multiplayer", OptionKind.Boolean, OptionValue.From(true), "AI players steer around terrain, lead their shots and stay in sync for everyone. The host's setting decides. Off plays the 1997 AI."),
+            new("gameplay.smart-allies", "Gameplay", "Smarter campaign partners", OptionKind.Boolean, OptionValue.From(true), "Your AI partners steer around terrain, aim better and follow your path. Enemies are unchanged."),
             new("audio.mute", "Audio", "Mute all sound", OptionKind.Boolean, OptionValue.From(false), "Includes music, dialogue and movies."),
             new("audio.music-volume", "Audio", "Music volume", OptionKind.Integer, OptionValue.From(100), "Music level, separate from effects and dialogue.",Minimum:0,Maximum:100),
             new("display.vsync", "Display", "Vertical sync", OptionKind.Boolean, OptionValue.From(true), "Synchronize presentation to the display to reduce tearing."),
@@ -263,6 +265,8 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
                    sets G-Nome's volume-mixer level to 100% on every start. Empty = pcrecomp leaves the session alone; the
                    "Mute all sound" option is G-Nome's own (GNOME_MUTE, the session's mute flag, never its level). */
                 {"PCRECOMP_MUTE",Environment.GetEnvironmentVariable("PCRECOMP_MUTE")=="1"?"1":""},
+                {"GNOME_SMART_AI",Value("gameplay.smart-ai").Equals("False",StringComparison.OrdinalIgnoreCase)?"0":"1"},
+                {"GNOME_SMART_ALLIES",Value("gameplay.smart-allies").Equals("False",StringComparison.OrdinalIgnoreCase)?"0":"1"},
                 {"GNOME_MUTE",Value("audio.mute").Equals("True",StringComparison.OrdinalIgnoreCase)?"1":"0"},
                 {"GNOME_GPU3D",Value("graphics.renderer")=="hardware"?"1":"0"},
                 {"GNOME_GPU3D_SKIP_SOFTWARE",Value("graphics.renderer")=="hardware"?"1":"0"},

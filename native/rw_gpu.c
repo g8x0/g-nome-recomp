@@ -85,6 +85,12 @@ WRAP(108088D0) WRAP(1080AA60) WRAP(10809740) WRAP(1080BFA0)
 WRAP(108104F0) WRAP(10817DD0) WRAP(108139E0) WRAP(10817F10)
 WRAP(10808F00) WRAP(1080B3D0) WRAP(10809E60) WRAP(1080CA20)
 WRAP(10810590) WRAP(10817E70) WRAP(10813A80) WRAP(10817FB0)
+/* The driver's z-buffer clear, device slot +0x2C: 0x10806F30, which the 8-bit driver G-Nome uses replaces with
+   0x10803810 (RWDL8D20 0x10802274). The argument is {x, y, w, h} in view pixels. RenderWare clears the rectangle a
+   z-buffered clump will cover just before drawing it; the hardware renderer clears its depth there too. */
+void sub_10806F30(void);void sub_10803810(void);void gnome_gpu_live_zclear(uint32_t rect);
+static void zclear_10806F30(void){gnome_gpu_live_zclear(MEM32(g_esp+4));sub_10806F30();}
+static void zclear_10803810(void){gnome_gpu_live_zclear(MEM32(g_esp+4));sub_10803810();}
 void gnome_rw_gpu_init(void) {
     if(!getenv("GNOME_RW_CAPTURE")&&!getenv("GNOME_GPU3D"))return;
 #define INSTALL(va) native32_replace(0x##va,capture_##va)
@@ -92,4 +98,5 @@ void gnome_rw_gpu_init(void) {
     INSTALL(108104F0);INSTALL(10817DD0);INSTALL(108139E0);INSTALL(10817F10);
     INSTALL(10808F00);INSTALL(1080B3D0);INSTALL(10809E60);INSTALL(1080CA20);
     INSTALL(10810590);INSTALL(10817E70);INSTALL(10813A80);INSTALL(10817FB0);
+    native32_replace(0x10806F30,zclear_10806F30);native32_replace(0x10803810,zclear_10803810);
 }

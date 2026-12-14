@@ -38,15 +38,14 @@ static void pacing(int presented,int slept){
 /* GNOME_FRAME_MS=n (experiment): the game draws a mission frame only when its main view object's periodic
    tick comes due (RENDER.R32 0x1012999B: period +0xF4, measured 30 ms = its 30 fps). Objects advance by elapsed
    time (0x10128FB2), so a shorter period means more frames, not a faster game (2026-12-13: same positions at the
-   same moments at 30 and 15 ms). Network games keep 30: peers exchange state on these ticks.
+   same moments at 30 and 15 ms). Network games too: the two network sends that ride this tick are held to
+   30 ms in gn_net_due below, so peers see what a 30 fps peer sends whatever either one's setting.
    Not every update script reads that elapsed time: when the view object is due, EVERY object's update script
    runs (0x10129BAF), so a script that steps a fixed amount per run runs 2-4x as often at 15/7 ms. Those keep
    the 30 ms tick in gn_tick_hold below (the eject flight, 2199). */
-static int gn_networked;
 static void frame_period(void){
     static int want=-1;if(want<0){const char *e=getenv("GNOME_FRAME_MS");want=e?atoi(e):0;if(want<5||want>29)want=0;}
     if(!want)return;uint32_t v=MEM32(0x1013CFB0);if(!v||MEM32(v+0xEC)!=6)return;
-    if(gn_networked){if(MEM32(v+0xF4)==(uint32_t)want)MEM32(v+0xF4)=30;return;}
     if(MEM32(v+0xF4)==30)MEM32(v+0xF4)=(uint32_t)want;
 }
 static void menu_ambience(void);
@@ -60,6 +59,7 @@ static void service(void) {
     {extern void gnome_timertrace_tick(void);gnome_timertrace_tick();{extern void gnome_texttrace_tick(void);gnome_texttrace_tick();}}   /* timertrace.c: GNOME_TRACE_TIMERS=1 */
     {extern void gnome_test_kill_tick(void);gnome_test_kill_tick();}     /* timertrace.c: GNOME_TEST_KILL=seconds (tests) */
     menu_ambience();
+    {extern void gnome_collide_tick(void);gnome_collide_tick();}   /* collide.c: frees units stuck in walls */
     if(getenv("GNOME_NATIVE_PROBE") && ++calls%100000==0){uint32_t rt=MEM32(0x10054788);fprintf(stderr,"[service] calls=%u active=%u paused=%u render_state=%d\n",calls,rt?MEM8(rt+0x94D5):0,rt?MEM8(rt+0x94D0):0,(int)(int16_t)MEM16(0x1013CF40));}
 }
 static LONG WINAPI fault_report(EXCEPTION_POINTERS *p) {
@@ -209,6 +209,7 @@ static recomp_func_t nettrace_lookup(uint32_t va) {
    DPEnumProviders' own third argument at +0x02. Skip that one but report it added: the menu
    script needs DPEnumProviders' original nonzero result, or it shows an empty list. */
 void sub_1001AF10(void);   /* Rtlib32 RtRunMsg */
+void gnome_collide_flight(uint32_t id, int after);   /* collide.c */
 static int gn_listing_providers, gn_providers_hidden; static uint32_t gn_provider_arg;
 static void gn_enum_providers(void) {
     recomp_func_t traced = nettrace_lookup(0x10202359u);
@@ -253,6 +254,38 @@ static int gn_tick_hold(uint32_t message) {
     gn_tick[slot].elapsed = 0;
     return 0;
 }
+/* Network sends that ride the update tick. In a network game the player's update script (1727, and 2199
+   while ejecting) calls 5964 on every run: it drains NetDPListen, then runs 5960 over list G1987 (our own
+   networked objects). 5960 sends NetDPSendUpdDO for every object of class >= 300 there (missiles of weapon
+   type 7 we fired, added by 1682 -> 5962) on EVERY run, and asks NetDPDelta whether our mech needs a
+   NetDPSendUpdNDO (gated by the slowest player's latency, 100-1000 ms, but tested once per run). The rest is
+   time-based (the property 143 heartbeat counts elapsed ms) or event-based (shots, damage, kills, the
+   scripts' NetDPSendMsg), and received updates set absolute state. So at a shorter frame period these two
+   calls are held to RENDER's 31 ms grid per object: the network sees what a 30 fps peer sends. */
+static struct { uint32_t object; DWORD due; } gn_net_tick[64];
+static int gn_net_due(uint32_t object) {
+    DWORD now = timeGetTime(); int slot = -1, oldest = 0;
+    for (int i = 0; i < 64; i++) {
+        if (gn_net_tick[i].object == object) { slot = i; break; }
+        if (!gn_net_tick[i].object || (int32_t)(gn_net_tick[i].due - gn_net_tick[oldest].due) < 0) oldest = i;
+    }
+    if (slot < 0) { slot = oldest; gn_net_tick[slot].object = object; gn_net_tick[slot].due = now; }
+    int32_t late = (int32_t)(now - gn_net_tick[slot].due);
+    if (late < 0) return 0;                                                    /* inside this object's 31 ms */
+    /* A 31 ms grid (RENDER's due test: last + 30 < now): a short period averages one per 31 ms, and a 30 fps
+       peer, whose runs are already >= 31 ms apart by RENDER's clock, is never held by timer jitter. */
+    gn_net_tick[slot].due = late < (int32_t)GN_TICK_MS ? gn_net_tick[slot].due + GN_TICK_MS + 1 : now + GN_TICK_MS + 1;
+    return 1;
+}
+void sub_10206789(void); void sub_10206839(void);
+static void gn_send_upd_do(void) {                                     /* NETGN NetDPSendUpdDO(ctx, obj), cdecl */
+    if (!gn_net_due(MEM32(g_esp + 8))) { g_eax = 0; g_esp += 4; return; }      /* not due: pop the return address only */
+    sub_10206789();
+}
+static void gn_delta(void) {                                           /* NETGN NetDPDelta(ctx, obj, ...): 0 = no update */
+    if (!gn_net_due(MEM32(g_esp + 8) ^ 0x80000000u)) { g_eax = 0; g_esp += 4; return; }
+    sub_10206839();
+}
 static void gn_run_msg(void) {
     uint32_t message = MEM32(g_esp + 8);
     if (gn_tick_hold(message)) { g_eax = 0; g_esp += 4; return; }   /* not due yet; cdecl: pop the return address only */
@@ -261,7 +294,11 @@ static void gn_run_msg(void) {
     if (gn_listing_providers && message && MEM32(message + 2) == gn_provider_arg && MEM8(message + 9) == 2 && MEM32(message + 0x0A) == 0) {
         gn_providers_hidden++; g_eax = 1; g_esp += 4; return;   /* "added", as before (the menu script needs the nonzero result); cdecl: pop the return address only */
     }
+    /* The eject flight checks for walls after each run (collide.c): script 2199 moves the pilot with SetPosition. */
+    uint32_t eject = message && MEM8(message + 9) == 2 && MEM32(message + 2) == 2199u ? MEM32(message + 0x0A) : 0;
+    if (eject) gnome_collide_flight(eject, 0);
     sub_1001AF10();
+    if (eject) gnome_collide_flight(eject, 1);
 }
 /* The Join screen refreshes its game list with a synchronous DPEnumSessions(timeout 1000 ms) every
    few seconds, and dplay32 waits out the whole timeout even when a host answered at once, so the
@@ -277,10 +314,9 @@ void gnome_upnp_hosting(void);
 static void gn_create_session(void) {
     recomp_func_t traced = nettrace_lookup(0x10202E79u);
     if (traced) traced(); else sub_10202E79();
-    if (g_eax) { gn_networked = 1; gnome_upnp_hosting(); }
+    if (g_eax) gnome_upnp_hosting();
 }
 static void gn_join_session(void) {
-    gn_networked = 1;
     recomp_func_t traced = nettrace_lookup(0x10202CC7u);
     if (traced) traced(); else sub_10202CC7();
 }
@@ -321,13 +357,63 @@ static void menu_ambience(void) {
     fprintf(stderr, "[sound] menu loop restarted after the network game (%s)\n", g_eax ? "playing" : "failed");
     g_eax = eax; g_ecx = ecx; g_edx = edx; g_ebx = ebx; g_esp = esp; g_ebp = ebp; g_esi = esi; g_edi = edi; g_cur_func = cur;
 }
+/* A torso sent to an angle lands on it. Space (action 9, script 1964 -> 1965) recentres with
+   SetTargetTwistAngle(player, 0, 24) (0x10117408), and each update (1727; 419 for AI turrets) adds
+   StepTwist's answer (0x101177A4) to the twist, property 24 (hundredths of a degree), via script 2072.
+   StepTwist keeps the angle still to go as a float (+0x70), but returns each step truncated to an
+   integer (ftol), so every run drops up to 0.01 degree that the float never misses: when the float
+   says "arrived" and clears +0x70, property 24 is short by the sum (measured mission 1-1, 70 degrees
+   back to centre: 30 ms ticks -20, 7 ms -48, network game -21), and nothing ever corrects it, so
+   shots fly off the crosshair's line. That was so in 1997 too. The step that settles a pending
+   angle now returns exactly what is left to the angle that was asked for. */
+void sub_101177A4(void); void sub_10117408(void); void sub_1012A4A2(void);
+void gnome_mouselook_recentred(void);
+static struct { uint32_t unit; int32_t target; } gn_twist[64];
+static uint32_t gn_unit_data(uint32_t id) {                       /* as 0x101177CA: the unit's record */
+    uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, ebx = g_ebx, esp = g_esp, ebp = g_ebp, esi = g_esi, edi = g_edi, cur = g_cur_func;
+    g_esp -= 4; MEM32(g_esp) = id;
+    g_esp -= 4; MEM32(g_esp) = MEM32(MEM32(0x1013D618u) + 0x4A8u);
+    g_esp -= 4; MEM32(g_esp) = 0;                                  /* return address: the callee's ret pops it */
+    sub_1012A4A2();
+    uint32_t data = g_eax ? MEM32(g_eax) : 0;
+    g_eax = eax; g_ecx = ecx; g_edx = edx; g_ebx = ebx; g_esp = esp; g_ebp = ebp; g_esi = esi; g_edi = edi; g_cur_func = cur;
+    return data;
+}
+static int32_t gn_unit_prop(uint32_t data, uint32_t n) { return (int32_t)MEM32(data + 0xECu + (MEM32(data + 0xE4u) << 4) + 4u * n); }
+static int gn_twist_slot(uint32_t unit, int add) {
+    int free_slot = -1;
+    for (int i = 0; i < 64; i++) { if (gn_twist[i].unit == unit) return i; if (!gn_twist[i].unit && free_slot < 0) free_slot = i; }
+    return add ? (free_slot >= 0 ? free_slot : (int)(unit % 64)) : -1;
+}
+static void gn_set_twist_angle(void) {                            /* cdecl (ctx, unit, angle, twist property) */
+    uint32_t unit = MEM32(g_esp + 8); int32_t angle = (int32_t)MEM32(g_esp + 12);
+    sub_10117408();
+    int i = gn_twist_slot(unit, 1); gn_twist[i].unit = unit; gn_twist[i].target = angle;
+    uint32_t rt = MEM32(0x10054788u);
+    if (angle == 0 && rt && unit == MEM32(rt + 0x3E2Fu + 4u * 973u)) gnome_mouselook_recentred();   /* G973: the player's unit */
+}
+static void gn_step_twist(void) {                                 /* cdecl (ctx, unit, ms, twist property, limit property) */
+    uint32_t unit = MEM32(g_esp + 8), twist_prop = MEM32(g_esp + 16);
+    uint32_t data = gn_unit_data(unit);
+    float before = data ? *(float *)&MEM32(data + 0x70u) : 0.0f;
+    sub_101177A4();
+    if (!data || before == 0.0f || *(float *)&MEM32(data + 0x70u) != 0.0f) return;   /* nothing pending, or not there yet */
+    int i = gn_twist_slot(unit, 0); if (i < 0) return;
+    gn_twist[i].unit = 0;
+    int32_t rest = gn_twist[i].target - gn_unit_prop(data, twist_prop);
+    if (rest - (int32_t)g_eax >= -200 && rest - (int32_t)g_eax <= 200) g_eax = (uint32_t)rest;   /* only ever a truncation's worth */
+}
 int gnome_mouselook_on(void);void gn_check_action(void);
 recomp_func_t recomp_lookup_manual(uint32_t va) {
+    if (va == 0x101177A4u) return gn_step_twist;                  /* RENDER StepTwist / SetTargetTwistAngle: torso lands on its angle */
+    if (va == 0x10117408u) return gn_set_twist_angle;
     if (va == 0x10202359u) return gn_enum_providers;
     if (va == 0x10202E79u) return gn_create_session;
     if (va == 0x10202AC2u) return gn_enum_sessions;
     if (va == 0x10202CC7u) return gn_join_session;
     if (va == 0x1001AF10u) return gn_run_msg;
+    if (va == 0x10206789u) return gn_send_upd_do;                 /* NETGN NetDPSendUpdDO / NetDPDelta: 31 ms per object */
+    if (va == 0x10206839u) return gn_delta;
     if (va == 0x102029CBu) return gn_dp_deinit;                   /* NETGN's DPDeInit and RENDER's DSPlayWave: menu_ambience */
     if (va == 0x1011FD0Cu) return gn_play_wave;
     if (va == 0x1010C631u && gnome_mouselook_on()) return gn_check_action;   /* RENDER's CheckActionState: mouselook.c */

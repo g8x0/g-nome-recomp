@@ -16,7 +16,7 @@ int present_write_bmp(const char *path,const uint32_t *px,int w,int h,int pitch)
 #include "artmod.h"
 enum { W=640,H=480,KEY=0xFE01FD,CACHE=2048 };
 static int enabled=-1,opened,in_scene,began,pending,vx,vy,vw,vh;
-static unsigned frame,draws;static uint32_t camera,palette[256],world[W*H],under[W*H],over[W*H];
+static unsigned frame,draws,clears;static uint32_t camera,palette[256],world[W*H],under[W*H],over[W*H];
 /* Keep drawing commands, not simulation state, for paused HUD updates/resizes. */
 typedef struct {unsigned count;gpu3d_vertex vertices[64];float uv2[128];gpu3d_state state;} retained_draw;
 static retained_draw retained[8192];static unsigned retained_count;static int retained_valid;
@@ -220,7 +220,7 @@ gpu3d_tex *gnome_gpu_live_texture(uint32_t t,uint64_t *name){
 void gnome_gpu_live_begin(uint32_t c){
     if(tracing())fprintf(stderr,"[gpu-trace] t=%lu begin camera=%08X main=%08X state=%u\n",GetTickCount(),c,MEM32(0x1013CF58),MEM16(0x1013CF40));
     in_scene=0;if(!active()||!opened||c!=MEM32(0x1013CF58)||MEM16(0x1013CF40)!=3)return;
-    camera=c;in_scene=1;began=0;wide=gnome_widescreen_k();wide_y=gnome_widescreen_ky();draws=0;fallbacks=0;feed_reset();retained_count=0;retained_valid=0;frame++;native32_system_palette(palette);
+    camera=c;in_scene=1;began=0;wide=gnome_widescreen_k();wide_y=gnome_widescreen_ky();draws=0;clears=0;fallbacks=0;feed_reset();retained_count=0;retained_valid=0;frame++;native32_system_palette(palette);
     {static int diag=-1;if(diag<0){const char *e=getenv("GNOME_TEXTURE_DUMP");diag=e&&atoi(e)>=2;}
      static uint32_t prev;uint32_t h=2166136261u;int blacks=0;
      for(int i=0;i<256;i++){h=(h^palette[i])*16777619u;blacks+=!(palette[i]&0xFFFFFF);}
@@ -242,6 +242,18 @@ static int begin(void){
     for(int y=0;y<ch;y++)for(int x=0;x<cw;x++){uint8_t v=MEM8(p+y*pitch+x);under8[(y+vy)*W+x+vx]=v;under[(y+vy)*W+x+vx]=palette[v];}
     gpu3d_image img={.bits=under8,.w=W,.h=H,.pitch=W,.bpp=8,.pal=palette};
     gpu3d_view(W,H,wide);gpu3d_begin(&img,-1);began=1;if(wide>1)wide_sky();return 1;
+}
+/* RW2's software rasterizers come in two sets (rw_gpu.c's WRAP list, rows 3-4: the z-buffered ones). The plain set draws
+   in submission order and leaves the 16-bit z-buffer alone: terrain, ground, the ravine banks and most shadows. The z set
+   tests (new nearer than stored; equal is rejected) and writes it: objects such as buildings, units and trees, whose own
+   polygons arrive in no particular order. RenderWare clears the z-buffer over a clump's rectangle before drawing it
+   (gnome_gpu_live_zclear), so a clump is depth-sorted against itself only and lies over whatever was drawn before it.
+   Measured 2026-12-14 by diffing the z-buffer (RWDL8D20 [0x10849280], pitch [0x1084CA10]) around every polygon. */
+static uint32_t cur_function;
+static int z_buffered(uint32_t f){
+    switch(f){case 0x10808F00:case 0x1080B3D0:case 0x10809E60:case 0x1080CA20:
+              case 0x10810590:case 0x10817E70:case 0x10813A80:case 0x10817FB0:return 1;}
+    return 0;
 }
 static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
     unsigned n=MEM8(p+0x3A);if(n<3||n>64||!readable(p,0x3C+n*4))return 0;
@@ -273,13 +285,11 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
     int enh=1;{int m=split;
         if(m==1){float cx=0;for(unsigned i=0;i<n;i++)cx+=v[i].sx;enh=cx/n>vx+vw/2;}
         else if(m==2)enh=frame&1; /* alternate scenes: consecutive shots give an A/B pair */}
-    /* Painter's order, as RW2's software rasterizer: it has no z-buffer and draws polygons in the
-       order RenderWare submits them, so a later polygon always covers an earlier one. The game relies
-       on it: the ground plane is submitted first and terrain set into it (mission 1-5's ravine banks,
-       mode 3, tex 17BFAC00) lies geometrically BELOW it and is drawn over it. A LESSEQUAL test hid those.
-       zfunc 8 = ALWAYS; depth is still written, so the buffer holds the visible surface for replacement
-       models (modelmod.c), which keep their own LESSEQUAL test. */
-    gpu3d_state state={.tex=tex,.linear=1,.perspective=tex&&perspective_all&&enh?1:!!(mode&2),.colorkey=1,.texop=2,.cull=1,.ztest=1,.zwrite=1,.zfunc=8};
+    /* As the software rasterizer (z_buffered above): the plain set draws over what is there without touching depth
+       (the ground is submitted first and mission 1-5's ravine banks, below it, are drawn over it; shadows lie on it with
+       no depth fight); the z set tests LESS against depth cleared per clump and writes it. */
+    int zb=z_buffered(cur_function);
+    gpu3d_state state={.tex=tex,.linear=1,.perspective=tex&&perspective_all&&enh?1:!!(mode&2),.colorkey=1,.texop=2,.cull=1,.ztest=zb,.zwrite=zb,.zfunc=2};
     float uv2[128];
     if(tex&&detail_on&&enh&&mode==2&&detail_texture()){
         /* Stage 1: result = 2 * detail * stage 0, detail repeating 6x per base texture. */
@@ -293,9 +303,23 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
 }
 static uint32_t scene_crc;static unsigned scene_fallbacks;static void scene_crc_compute(void);
 int gnome_gpu_live_polygon(uint32_t function){
-    (void)function;if(!in_scene)return 0;
+    cur_function=function;if(!in_scene)return 0;
     if(!handle()){fallbacks++;fallbacks_total++;return 0;}
     return skip_software();
+}
+/* A retained clear: count 0, the rectangle in vertices[0] (sx, sy, tu, tv = x0, y0, x1, y1). */
+static void clear_draw(const gpu3d_vertex *r){gpu3d_clear((int)floorf(r->sx),(int)floorf(r->sy),(int)ceilf(r->tu),(int)ceilf(r->tv),0,0,1,1.0f);}
+void gnome_gpu_live_zclear(uint32_t rect){
+    if(!in_scene||!readable(rect,16))return;
+    if(!began&&!begin())return;
+    float x=(float)(int32_t)MEM32(rect),y=(float)(int32_t)MEM32(rect+4),w=(float)(int32_t)MEM32(rect+8),h=(float)(int32_t)MEM32(rect+12);
+    gpu3d_vertex r={0};   /* view pixels -> the game's coordinates, widened like the vertices (handle) */
+    r.sx=vx+vw*0.5f+(x-vw*0.5f)*wide;r.tu=vx+vw*0.5f+(x+w-vw*0.5f)*wide;
+    r.sy=vy+vh*0.5f+(y-vh*0.5f)*wide_y;r.tv=vy+vh*0.5f+(y+h-vh*0.5f)*wide_y;
+    if(tracing())fprintf(stderr,"[gpu-trace] zclear %d,%d %dx%d\n",(int)x,(int)y,(int)w,(int)h);
+    clear_draw(&r);
+    if(retained_count<8192){retained_draw *d=&retained[retained_count++];memset(d,0,sizeof *d);d->vertices[0]=r;}
+    clears++;
 }
 void gnome_gpu_live_end(void){
     if(tracing())fprintf(stderr,"[gpu-trace] t=%lu end in_scene=%d began=%d draws=%u fallbacks=%u view=%d,%d %dx%d\n",GetTickCount(),in_scene,began,draws,fallbacks,vx,vy,vw,vh);
@@ -308,7 +332,7 @@ void gnome_gpu_live_end(void){
     int keep=skip_software()&&fallbacks,cw=clip_w(vx,vw),ch=clip_h(vy,vh);
     for(int y=0;y<ch;y++)for(int x=0;x<cw;x++){unsigned i=(y+vy)*W+x+vx;uint32_t c=palette[MEM8(pixels+y*pitch+x)];world[i]=keep&&c!=under[i]?0xFFFFFFFFu:c;}
     feed_publish(draws);
-    pending=1;retained_valid=retained_count==draws;scene_fallbacks=fallbacks;if(getenv("GNOME_PRESENT_LOG"))scene_crc_compute();if(frame==5||frame%300==0||(fallbacks&&fallbacks_total==fallbacks))fprintf(stderr,"[gpu-live] frame=%u polygons=%u fallbacks=%u (total %u) viewport=%d,%d %dx%d skip-software=%d filter=%d msaa=%d perspective=%d detail=%d\n",frame,draws,fallbacks,fallbacks_total,vx,vy,vw,vh,skip_software(),g_gpu3d.filter,g_gpu3d.msaa,perspective_all,detail_on);
+    pending=1;retained_valid=retained_count==draws+clears;scene_fallbacks=fallbacks;if(getenv("GNOME_PRESENT_LOG"))scene_crc_compute();if(frame==5||frame%300==0||(fallbacks&&fallbacks_total==fallbacks))fprintf(stderr,"[gpu-live] frame=%u polygons=%u fallbacks=%u (total %u) viewport=%d,%d %dx%d skip-software=%d filter=%d msaa=%d perspective=%d detail=%d\n",frame,draws,fallbacks,fallbacks_total,vx,vy,vw,vh,skip_software(),g_gpu3d.filter,g_gpu3d.msaa,perspective_all,detail_on);
 }
 
 /* GNOME_PRESENT_LOG=<path.csv>: one row per present, ported from snesrecomp's
@@ -364,8 +388,9 @@ void gnome_gpu_world_blit(int x,int y,int w,int h){
         memmove(under8+(y+row)*W+x,under8+(vy+row)*W+vx,cw);
         memmove(world+(y+row)*W+x,world+(vy+row)*W+vx,cw*4);
     }
-    for(unsigned j=0;j<retained_count;j++)for(unsigned k=0;k<retained[j].count;k++){
-        retained[j].vertices[k].sx+=dx;retained[j].vertices[k].sy+=dy;
+    for(unsigned j=0;j<retained_count;j++){
+        if(!retained[j].count){retained[j].vertices[0].tu+=dx;retained[j].vertices[0].tv+=dy;}   /* a clear's far corner */
+        for(unsigned k=0;k<(retained[j].count?retained[j].count:1);k++){retained[j].vertices[k].sx+=dx;retained[j].vertices[k].sy+=dy;}
     }
     for(size_t k=0;k<mv_n;k++){mv[k].sx+=dx;mv[k].sy+=dy;}
     vx=x;vy=y;pending=0;
@@ -458,6 +483,7 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
         gpu3d_image background={.bits=under8,.w=W,.h=H,.pitch=W,.bpp=8,.pal=palette};
         gpu3d_view(W,H,wide);gpu3d_begin(&background,-1);
         for(unsigned j=0;j<retained_count;j++){retained_draw *d=&retained[j];uint16_t indices[186];int count=0;
+            if(!d->count){clear_draw(&d->vertices[0]);continue;}
             for(unsigned k=1;k+1<d->count;k++){indices[count++]=0;indices[count++]=k;indices[count++]=k+1;}
             gpu3d_triangles(d->vertices,d->count,indices,count,&d->state);
         }

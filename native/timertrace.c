@@ -53,6 +53,7 @@ void gnome_timertrace_tick(void) {
     /* Always on, quietly (on == 1): pauses, overdue timers, and timer 12 in a mission (the kill and
        "left the game" message, hidden by its 3 s timer), so a bug report about a message that stays
        up says why. GNOME_TRACE_TIMERS=1 logs every timer (on == 2); =0 logs nothing. */
+    { extern void gnome_koth_tick(void); gnome_koth_tick(); }   /* killfeed.c: King of the Hill hold timer */
     if (on < 0) { const char *e = getenv("GNOME_TRACE_TIMERS"); on = e ? (atoi(e) ? 2 : 0) : 1; }
     if (!on) return;
     int16_t state = (int16_t)MEM16(0x1013CF40u);
@@ -97,7 +98,9 @@ void gnome_timertrace_tick(void) {
    running the game's own kill script 2078(unit, killer = this player, 0), the
    path every shot that kills takes. It pushes a frame the way the script VM
    does (locals at fp - 4k, rt+0x35CF), runs the script with RTLIB32's
-   run-script 0x1001FCFE, and restores the frame and the registers. */
+   run-script 0x1001FCFE, and restores the frame and the registers.
+   GNOME_TEST_KILL_BY=k uses killer k instead (-1 = an AI unit, as AI units'
+   property 77 is -1), for the AI-kills-a-player message (killfeed.c). */
 void sub_1001FCFE(void); void sub_1011271E(void);
 #define G(n) MEM32(RT() + 0x3E2Fu + 4u * (uint32_t)(n))
 /* RENDER's GetProperty(ctx, unit, prop), wrapped while the test is armed: the
@@ -144,8 +147,9 @@ void gnome_test_kill_tick(void) {
     }
     if (!target) { fprintf(stderr, "[test-kill] no other player's unit to destroy\n"); fflush(stderr); return; }
     uint32_t rt = RT(), fp = MEM32(rt + 0x35CFu), nfp = fp - 4u * 256u;
-    MEM32(nfp) = target; MEM32(nfp - 4) = my_id; MEM32(nfp - 8) = 0;
-    fprintf(stderr, "[test-kill] destroying unit %u, killer player %u, at %lu\n", target, my_id, (unsigned long)timeGetTime()); fflush(stderr);
+    const char *by = getenv("GNOME_TEST_KILL_BY"); uint32_t killer = by && *by ? (uint32_t)atoi(by) : my_id;
+    MEM32(nfp) = target; MEM32(nfp - 4) = killer; MEM32(nfp - 8) = 0;
+    fprintf(stderr, "[test-kill] destroying unit %u, killer player %d, at %lu\n", target, (int32_t)killer, (unsigned long)timeGetTime()); fflush(stderr);
     uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, ebx = g_ebx, esp = g_esp, ebp = g_ebp, esi = g_esi, edi = g_edi, cur = g_cur_func;
     MEM32(rt + 0x35CFu) = nfp;
     g_esp -= 4; MEM32(g_esp) = 2078;
@@ -173,7 +177,57 @@ void gnome_exec_script(void) {
             if (c <= 30 || c % 1000 == 0) { fprintf(stderr, "[script] %u runs (#%u) at %lu\n", id, c, (unsigned long)timeGetTime()); fflush(stderr); }
         }
     }
+    /* AI aiming/steering at GNOME_FRAME_MS 15/7. The AI's task step runs on its own ms timer (p19: 300 ms
+       attacking, 2000 on guard), but scripts 2006 (-> 2013 turret yaw), 2014 (gun pitch) and 2032-2038
+       (MoveInCircle/ToPursue/ToEvade/ToFollow/ToParallel/ToTrueLead) pass G1812 - the unit's LAST FRAME ms,
+       set by update script 1723 - to RENDER as the dt of ONE acceleration step (FUN_1001c460): the turn rate
+       grows by accel x G1812 and the gun pitches by rate x G1812 once per task step. In 1997 G1812 was the
+       30 ms update tick (>= 31 ms, RENDER's due test); at 7 ms the turret's rate grew 4x slower and the gun
+       pitched ~16-20x less per task step, so AI turrets lagged and guns barely elevated. While RENDER's view
+       period is shortened, these scripts see at least the 30 ms the original gave them. Unit motion itself
+       (L1 into UpdateTimeStep, StepTwist) keeps the real elapsed time. Never active at 30 ms. */
+    uint32_t dt_saved = 0; int dt_fixed = 0;
+    {
+        uint32_t id = MEM32(g_esp + 4), view = MEM32(0x1013CFB0u);
+        if (RT() && view && MEM32(view + 0xECu) == 6 && MEM32(view + 0xF4u) < 30u &&
+            (id == 2006 || id == 2014 || (id >= 2032 && id <= 2038))) {
+            dt_saved = G(1812);
+            if ((int32_t)dt_saved < 30) { G(1812) = 30; dt_fixed = 1; }
+        }
+    }
+    extern int gnome_killfeed_enter(uint32_t); extern void gnome_killfeed_leave(void);   /* killfeed.c */
+    uint32_t sid = MEM32(g_esp + 4);
+    /* Own-unit damage panel (sprite 976, bottom right): drawn by 980 (from 981, gauge 11) and by 2221
+       (a manned station, also after every hit to it). A tester saw it as a solid blue silhouette instead
+       of the green wireframe; it could not be reproduced. Log which script redraws it, for which unit,
+       whenever that changes, so the next report's runtime.log shows the path. Quiet otherwise. */
+    if ((sid == 980 || sid == 2221) && RT()) {
+        static uint32_t last_sid, last_unit; uint32_t unit = G(973);
+        if (sid != last_sid || unit != last_unit) {
+            fprintf(stderr, "[panel] own panel drawn by script %u, player unit %u, target %u at %lu\n",
+                    sid, unit, G(1811), (unsigned long)timeGetTime()); fflush(stderr);
+            last_sid = sid; last_unit = unit;
+        }
+    }
+    int kill = gnome_killfeed_enter(sid);
+    /* Network lobby, joiner's TEAM column (a 1997 script bug). Lobby setup 7711 picks the team mode
+       from this copy's own G1982 (deathmatch) / G1983 (team play): both -> 5 values, deathmatch
+       alone -> G2353 = 0 (no TEAM column, no click region for the team cell, registered once by
+       7715), else 3. On a joiner those are left over from the last setup screen or the last game
+       joined; the host's settings (message 1008, 7745 at 0x117C) only ever switch teams OFF. So a
+       player whose last game was a deathmatch without team play joins a co-op or team game with a
+       blank, dead TEAM cell and stays "?" on everyone's list. Run 7711 on a joiner as if team play
+       were on; 1008 then turns it off correctly when the host has no teams. */
+    uint32_t dm = 0, tp = 0; int lobby = 0;
+    if (sid == 7711 && RT() && G(2430) != 1) { dm = G(1982); tp = G(1983); G(1982) = 0; G(1983) = 1; lobby = 1; }
+    extern int gnome_smartai_enter(uint32_t); extern void gnome_smartai_leave(uint32_t, int);   /* smartai.c */
+    int smart = gnome_smartai_enter(sid);
     sub_1001FDC6();
+    gnome_smartai_leave(sid, smart);
+    if (lobby && RT() && !G(2349)) { G(1982) = dm; G(1983) = tp; }
+    if (dt_fixed && RT()) G(1812) = dt_saved;
+    if (kill) gnome_killfeed_leave();
+    if (sid == 1965) { extern void gnome_recentre_untrack(void); gnome_recentre_untrack(); }   /* killfeed.c */
     { extern void gnome_texttrace_tick(void); gnome_texttrace_tick(); }
 }
 
