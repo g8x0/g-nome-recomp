@@ -6,6 +6,11 @@ multiplayer map of your own, play it with friends and share it in the launcher's
 You can't break the game's own maps. The editor never writes the game's files. Your changes are kept
 separately in `GNome Data\Maps`, and **Restore original** always brings a map back exactly as it shipped.
 
+**Open the editor: <https://carl-prewitt.com/gnome-map-editor/>** (Edge or Chrome; nothing to install).
+The page only hosts the tool: it reads the maps from your own G-Nome folder on your PC, and nothing is
+uploaded. A short illustrated tutorial is at <https://carl-prewitt.com/gnome-map-editor/guide.html>.
+To use it offline, open `tools/map-editor/index.html` from this repository instead.
+
 ![The map editor with Hell on Ice open, the object gallery on the left](docs/screenshots/maps/editor-gallery.jpg)
 
 - [1. Open the editor](#1-open-the-editor)
