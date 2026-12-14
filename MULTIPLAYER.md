@@ -154,7 +154,8 @@ Port forwarding failed and the owner would not require VPN software, so the inte
 - **Bridge** (`native/online.c`, in the game process, WinHTTP's WebSocket, no new library): the pinned dplay32 is unchanged. A joiner's bridge listens on a free loopback port P (TCP and UDP) and points the game's search there (`PCRECOMP_DPLAY_HOST=127.0.0.1`, `PCRECOMP_DPLAY_PORT=P`); the host's answer comes back with its last DWORD (the port) set to P. The host's bridge asks the host game's UDP port on 127.0.0.1 for each question and opens one loopback TCP connection to it per joiner. It reconnects to the relay on its own, sends a ping every 20 s, and logs messages per minute.
 - **Launcher**: *Multiplayer > Online play* (`GNOME_ONLINE=host:CODE` / `join:CODE`), *Online game code*, and *Tools > Online game code* (the host's code lives in `GNome Data\Online\host-code.txt`). `GNOME_ONLINE_RELAY` overrides the relay address.
 - **Tests**: `tools/net_duo.py` now takes per-copy settings (`NET_DUO_HOST_GNOME_ONLINE=...`). Two copies on one PC, with no direct path between them (the joiner searched only its bridge's port), went lobby, chat, launch, Last Defense with both cockpits live and the host's mech in the joiner's view, then the score screen: first through a local relay, then through the live one. Traffic over the whole match: host about 150 messages a minute out and 25 in, joiner about 30 out and 140 in.
-- **Not yet tested**: two real homes, more than two players through the relay, a relay drop in the middle of a match (the bridge reconnects, but DirectPlay's connection ends).
+- **Two real homes (2026-12-14)**: DarkShadowRage hosted and Sphintus Koyote joined by code, both in the same lobby, on the first try.
+- **Not yet tested**: more than two players through the relay, a relay drop in the middle of a match (the bridge reconnects, but DirectPlay's connection ends).
 
 ## First game between two homes (2026-12-13)
 

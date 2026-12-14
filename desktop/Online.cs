@@ -38,13 +38,22 @@ internal static class Online
         for (;;)
         {
             try { Clipboard.SetText(code); } catch (System.Runtime.InteropServices.ExternalException) { }
-            var answer = MessageBox.Show(owner,
-                $"Your online game code:  {code}\n\nCopied to the clipboard. Send it to the friends joining.\n\n" +
-                "To host: Multiplayer > Online play > Host an online game, press Play, then in the game Network > Host > Internet TCP/IP, and wait in the lobby.\n" +
-                "Friends: Multiplayer > Online play > Join an online game, type this code in Online game code, press Play, then Network > Join > Internet TCP/IP.\n\n" +
-                "The code stays the same each time you host. Make a new one (for example if someone you don't want keeps joining)?",
-                "Online game code", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
-            if (answer != DialogResult.Yes) return;
+            var done = new TaskDialogButton("Done");
+            var renew = new TaskDialogCommandLinkButton("Make a new code", "Only if someone you don't want keeps joining. Friends will need the new one.");
+            var page = new TaskDialogPage
+            {
+                Caption = "Online game code",
+                Heading = "Your online game code:  " + code,
+                Text = "Copied to the clipboard: send it to the friends joining. It stays the same every time you host.\n\n" +
+                       "Host: Multiplayer > Online play > Host an online game, press Play, then in the game Network > Host > Internet TCP/IP.\n" +
+                       "Friends: Join an online game, type this code in Online game code, press Play, then Network > Join > Internet TCP/IP.",
+                Icon = TaskDialogIcon.Information,
+                Buttons = { renew, done },
+                DefaultButton = done,
+                AllowCancel = true,
+            };
+            var picked = owner is null ? TaskDialog.ShowDialog(page) : TaskDialog.ShowDialog(owner, page);
+            if (picked != renew) return;
             code = HostCode(renew: true);
         }
     }
