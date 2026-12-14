@@ -28,6 +28,8 @@
   - extra terrain detail.
 - The **Original** software renderer stays available, pixel for pixel as it was.
 - **True widescreen**: more of the world at the sides, cockpit and HUD as designed in the middle. Or stretch to fill, or the original 4:3.
+- Hardware 3D draws in the same order as the original renderer, so ravines, hill edges and shadows look as they did in 1997 and buildings stay solid.
+- **60 or 120 fps** in missions and in multiplayer (the 1997 game ran at 30), with eject flights, hatch animations and AI aiming kept at their original speed.
 - Menus and still screens run at your monitor's refresh rate.
 
 **Built to be modded** ([the modding guide](MODDING.md))
@@ -38,20 +40,27 @@
 - Changes show up while the game runs; no restart.
 
 **Plays better**
+- **Smarter AI** (launcher *Gameplay* page, on by default): in multiplayer, AI players steer around terrain, lead their shots and stay in sync on every player's screen instead of driving into hills. In the campaign, only your AI partners get smarter: they follow your path (across bridges too) and aim better, while enemies play exactly as in 1997. Either can be switched back to the original AI.
+- **Health readout on foot**: when you leave your HAWC, the pilot's health shows in the helmet view (it turns red at 25%).
+- Fixes for things the 1997 game got wrong: a pilot ejected into a ridge or a unit stuck in a wall is freed; recentering (Space) lands exactly on centre and turns auto-tracking off; IFF codes show from the start of a mission.
 - Xbox-style controller support, with optional inverted aim.
 - Optional MechWarrior-style controls: mouse aim and torso twist, WASD movement, mouse buttons fire. See [Controls](#controls).
 - Native audio through XAudio2, with music volume separate from effects and dialogue.
+- The launcher remembers its size and position, and the game leaves your Windows volume where you set it.
 - Saves, settings and logs live in a `GNome Data` folder next to `GNome.exe`, so the whole thing can sit on any drive or be backed up in one go. The launcher's **Save folder** setting can put your saves, their names and your campaign progress anywhere instead, such as a OneDrive or Dropbox folder to share them between PCs.
 
 **Multiplayer is back**
 - The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Two players on two PCs have played over the internet through Tailscale, and three players on one PC have been tested.
+- **In-match scoreboard**: hold **F6** to see every pilot's kills and deaths, and the frag limit. The 1997 game only showed scores after the match.
+- **Kill messages for AI kills** ("AI killed Bob"), a **King of the Hill countdown** ("Team 1 holds the Citadel - 0:42"; the original showed nothing until someone won), and frag limits from 1 to 20.
+- Fixes to the original lobby: a joiner can always pick a team in co-op and team games.
 - The dead "MPath MPlayer" service (Mplayer.com, closed in 2001) is hidden.
 - **Online play by code**: the host gets a 6-letter code, friends type it in the launcher, and that's it. No port forwarding, no VPN, no accounts, and it works on Starlink and phone internet. The game's traffic goes through G-Nome's own free relay on Cloudflare.
 - Also possible: the host's address or host name typed into the launcher (with the port forwarded), automatic port opening on the host's router (UPnP), or a VPN app such as Tailscale or ZeroTier.
 - The research and test results are in [MULTIPLAYER.md](MULTIPLAYER.md).
 
 **A real launcher**
-- The [Companion launcher](https://github.com/rages4calm/companion-launcher) handles graphics, display, controls, audio, multiplayer and diagnostics settings.
+- The [Companion launcher](https://github.com/rages4calm/companion-launcher) handles graphics, display, controls, gameplay, audio, multiplayer and diagnostics settings.
 - The scanned game manual, keyboard reference card and box art can be read from inside the launcher.
 - A built-in playtest recorder: Ctrl+Shift+B marks a bug with a screenshot and clip, Ctrl+Shift+N adds a note, and Ctrl+Shift+M copies a report.
 
@@ -93,11 +102,11 @@ Every screenshot is a real capture of the running game or launcher (Hardware 3D)
 | Missions played to a win | 1-1, 3-1 and 4-5: the game unlocks the next mission and shows its briefing. Chapter 2's missions need a human pilot to finish (escorts, timed objectives) |
 | Save and load | **Works** on both renderers |
 | Intro movies, briefings, menus | **Work** |
-| Hardware 3D renderer | **Preview**: all missions pass, but it has not had as much play as the original renderer |
+| Hardware 3D renderer | **Preview**: all missions pass and match the original renderer's drawing order; played on stream in multiplayer |
 | Controller | **Works** |
-| LAN multiplayer, 2-3 players on one PC | **Works**: lobby, launch, players see each other, weapon fire replicates |
-| Multiplayer between two PCs over the internet | **Online play by code**: a full match tested through the live relay. Also played over Tailscale between two homes (December 2026) |
-| Deathmatch damage, kills, score screen | **Needs more testing**: one match has been played between two PCs |
+| LAN multiplayer, 2-3 players on one PC | **Works**: lobby, launch, players see each other, weapon fire replicates, AI players |
+| Multiplayer between PCs over the internet | **Works**: three and four players in co-op and deathmatch with AI, played on stream (December 2026); online play by code also tested through the live relay |
+| Deathmatch damage, kills, score screen | **Works**, with an in-match scoreboard (F6); more testing with 5-8 players welcome |
 | Clean-machine testing | **Not done yet** |
 | Public download | **Beta**: [GNome.exe](https://github.com/rages4calm/g-nome-recomp/releases/latest), sets itself up from your own CD |
 
@@ -146,10 +155,10 @@ For developers. You need Windows, an image of your own CD in `G-Nome Disc Dump/`
 |---|---|---|---|
 | Keypad + / - | Throttle up / down | 1-4 | Fire weapon 1-4 |
 | Ctrl+Enter / Enter | Full throttle / stop | Tab / E | Next target / nearest enemy |
-| Arrows | Turn and pitch | W | Auto-track target |
-| Space | Center torso | Backspace | Eject |
+| Arrows | Turn and pitch | W | Auto-track target on / off |
+| Space | Center torso (turns auto-track off) | Backspace | Eject |
 | F1 / F2 | Network chat | Esc | Leave the mission |
-| F11 | Fullscreen | | |
+| F11 | Fullscreen | F6 (hold) | Scoreboard in a network game |
 
 **MechWarrior-style controls** (launcher: *Controls > MechWarrior-style mouse and WASD*, off by default), like MechWarrior Online and MechWarrior 5: the mouse twists the torso and aims, W/S throttle, A/D turn, left and right mouse buttons fire weapons 1 and 2. Auto-Tracking, Auto-Pilot and Next Waypoint move from W, A, S to T, G, N; every other key stays. The pointer is held in the game during a mission and let go in menus or when you switch windows. *Mouse sensitivity* (1-20) and *Invert mouse aim* are on the same page.
 

@@ -411,10 +411,17 @@ static BOOL WINAPI game_stretchblt(HDC dc,int x,int y,int w,int h,HDC source,int
     if(hwnd&&!in_present){in_present=1;HDC target=composition(dc);BOOL result=StretchBlt(target,x,y,w,h,source,sx,sy,sw,sh,rop);fixed_colours(target,x,y,w,h);show_composition(hwnd);in_present=0;return result;}
     return StretchBlt(dc,x,y,w,h,source,sx,sy,sw,sh,rop);
 }
+static uint32_t text_object; /* the type 21 text RTLIB32 0x10020C60 is drawing (gnome_text_render) */
 static int WINAPI game_getdibits(HDC dc,HBITMAP bm,UINT start,UINT lines,void *bits,BITMAPINFO *info,UINT usage) {
     static unsigned calls;BITMAP source={0};GetObject(bm,sizeof source,&source);
     if(evidence&&g_cur_func>=0x10500000&&g_cur_func<0x10900000&&calls++<60)fprintf(stderr,"[texture-getdibits] fn=%08X source=%ldx%ldx%u requested=%ldx%ldx%u start=%u lines=%u bits=%p usage=%u\n",g_cur_func,source.bmWidth,source.bmHeight,source.bmBitsPixel,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,info?info->bmiHeader.biBitCount:0,start,lines,bits,usage);
-    return GetDIBits(dc,bm,start,lines,bits,info,usage);
+    int result=GetDIBits(dc,bm,start,lines,bits,info,usage);
+    if(text_object&&result>0&&bits&&info&&usage==DIB_PAL_COLORS&&info->bmiHeader.biBitCount==8){   /* the scoreboard's panel (killfeed.c) */
+        extern void gnome_board_paint(uint32_t,uint8_t*,int,int,int,int,int,int);
+        int w=info->bmiHeader.biWidth,h=info->bmiHeader.biHeight;
+        gnome_board_paint(text_object,(uint8_t*)bits,w,h<0?-h:h,(w+3)&~3,h>0,(int)start,result);
+    }
+    return result;
 }
 /* Script texts (type 21: the IFF code, kill messages, briefing lines) are drawn with DrawText in
    PALETTEINDEX colours on a bitmap compatible with the screen, then read back as palette indices
@@ -436,8 +443,23 @@ void gnome_text_render(void){
         swap=lit>16&&differ;                                        /* only while faded, and only to a real palette */
     }
     if(swap)SetPaletteEntries(pal,0,256,full);
+    text_object=MEM32(g_esp+4);
     sub_10020C60();
+    text_object=0;
     if(swap)SetPaletteEntries(pal,0,256,now);
+}
+/* The game's fonts (RTLIB32 CreateFontIndirectA, for every script text: menus, the score screen,
+   the lobby, kill messages) ask for DEFAULT_QUALITY. On the 8-bit displays of 1997 that meant plain
+   one-colour glyphs; on a true-colour display Windows smooths them (ClearType or grey), and the
+   edge pixels, blends of the text colour and the cell behind it, come back from the GetDIBits
+   readback above as whatever palette entry is nearest. Over black that is a darker shade; over the
+   score screen's highlighted green row (red on teal-green) it is yellow and brown, so the numbers
+   on the player's own row looked drawn twice. Ask for unsmoothed glyphs, as 1997 drew them.
+   GNOME_TEXT_SMOOTH=1 keeps Windows' smoothing. */
+static HFONT WINAPI game_createfontindirect(const LOGFONTA *lf) {
+    static int smooth=-1;if(smooth<0){const char *e=getenv("GNOME_TEXT_SMOOTH");smooth=e&&atoi(e)!=0;}
+    if(!lf||smooth)return CreateFontIndirectA(lf);
+    LOGFONTA l=*lf;l.lfQuality=NONANTIALIASED_QUALITY;return CreateFontIndirectA(&l);
 }
 static LONG WINAPI game_getbitmapbits(HBITMAP bm,LONG bytes,void *bits) {
     static unsigned calls;BITMAP source={0};GetObject(bm,sizeof source,&source);
@@ -533,7 +555,7 @@ static void show_primary(void) {
     in_present=0;
 }
 present_hooks present_title={.name="G-Nome Static Recomp",.section="display",.scale=PRESENT_SHARP,.game_keys=PRESENT_KEY_F9|PRESENT_KEY_F12};
-void gnome_graphics_init(const char *out) { evidence=out;hle_dd_primary_hook=show_primary;present_dpi_aware();native32_redirect("BitBlt",game_bitblt);native32_redirect("StretchBlt",game_stretchblt);native32_redirect("StretchDIBits",game_stretchdib);native32_redirect("SetDIBitsToDevice",game_setdib);native32_redirect("GetDIBits",game_getdibits);native32_redirect("GetBitmapBits",game_getbitmapbits);native32_redirect("BeginPaint",game_beginpaint);native32_redirect("GetClientRect",game_client_rect);native32_redirect("GetSystemMetrics",game_metrics);native32_redirect("AnimatePalette",game_animate_palette); }
+void gnome_graphics_init(const char *out) { evidence=out;hle_dd_primary_hook=show_primary;present_dpi_aware();native32_redirect("BitBlt",game_bitblt);native32_redirect("StretchBlt",game_stretchblt);native32_redirect("StretchDIBits",game_stretchdib);native32_redirect("SetDIBitsToDevice",game_setdib);native32_redirect("GetDIBits",game_getdibits);native32_redirect("GetBitmapBits",game_getbitmapbits);native32_redirect("BeginPaint",game_beginpaint);native32_redirect("GetClientRect",game_client_rect);native32_redirect("GetSystemMetrics",game_metrics);native32_redirect("AnimatePalette",game_animate_palette);native32_redirect("CreateFontIndirectA",game_createfontindirect); }
 void gnome_ddraw_create(void) { win32hle_ddraw[0].fn(); }
 static void capture_dd(void *surface,int version) {
     static unsigned count;

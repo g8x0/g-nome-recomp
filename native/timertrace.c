@@ -54,6 +54,8 @@ void gnome_timertrace_tick(void) {
        "left the game" message, hidden by its 3 s timer), so a bug report about a message that stays
        up says why. GNOME_TRACE_TIMERS=1 logs every timer (on == 2); =0 logs nothing. */
     { extern void gnome_koth_tick(void); gnome_koth_tick(); }   /* killfeed.c: King of the Hill hold timer */
+    { extern void gnome_scoreboard_tick(void); gnome_scoreboard_tick(); }   /* killfeed.c: scoreboard while F6 is held */
+    { extern void gnome_pilothud_tick(void); gnome_pilothud_tick(); }   /* pilothud.c: health of the pilot on foot */
     if (on < 0) { const char *e = getenv("GNOME_TRACE_TIMERS"); on = e ? (atoi(e) ? 2 : 0) : 1; }
     if (!on) return;
     int16_t state = (int16_t)MEM16(0x1013CF40u);
@@ -93,26 +95,29 @@ void gnome_timertrace_tick(void) {
     memcpy(last, now_t, sizeof(timer_t_) * (size_t)n); last_n = n;
 }
 
-/* GNOME_TEST_KILL=N (tests only): N seconds into a network mission, this copy
-   destroys the first other player's unit as if its player had shot it, by
+/* GNOME_TEST_KILL=N[,N2,...] (tests only): N seconds into a network mission, this copy
+   destroys another player's latest unit as if its player had shot it, by
    running the game's own kill script 2078(unit, killer = this player, 0), the
    path every shot that kills takes. It pushes a frame the way the script VM
    does (locals at fp - 4k, rt+0x35CF), runs the script with RTLIB32's
    run-script 0x1001FCFE, and restores the frame and the registers.
-   GNOME_TEST_KILL_BY=k uses killer k instead (-1 = an AI unit, as AI units'
-   property 77 is -1), for the AI-kills-a-player message (killfeed.c). */
+   GNOME_TEST_KILL_BY=k[,k2,...] (one per kill) uses killer k instead (-1 = an AI unit, as AI
+   units' property 77 is -1), for the AI-kills-a-player message (killfeed.c); "swap" has the
+   other player kill this copy's own unit instead (the scoreboard's deaths), "self" or nothing is
+   this player. Run kills on the host: a joiner's 2078 only asks the host to kill units in its
+   own list G1987. */
 void sub_1001FCFE(void); void sub_1011271E(void);
 #define G(n) MEM32(RT() + 0x3E2Fu + 4u * (uint32_t)(n))
 /* RENDER's GetProperty(ctx, unit, prop), wrapped while the test is armed: the
    game asks every unit's property 77 (the player it belongs to) all the time,
    which is how the test finds the other player's unit without guessing ids
    (GetProperty does not check them). */
-static uint32_t seen_unit[32], seen_owner[32];
+static uint32_t seen_unit[32], seen_owner[32], killed[8]; static DWORD seen_at[32];
 static void test_getprop(void) {
     uint32_t unit = MEM32(g_esp + 8), prop = MEM32(g_esp + 12);
     sub_1011271E();
     if (prop == 77 && g_eax && getenv("GNOME_TEST_KILL")) {
-        for (int i = 0; i < 32; i++) if (seen_unit[i] == unit || !seen_unit[i]) { seen_unit[i] = unit; seen_owner[i] = g_eax; break; }
+        for (int i = 0; i < 32; i++) if (seen_unit[i] == unit || !seen_unit[i]) { seen_unit[i] = unit; seen_owner[i] = g_eax; seen_at[i] = timeGetTime(); break; }
     }
 }
 /* GNOME_TRACE_PROP=n: log RENDER GetProperty(player's unit, n) results the first 20 times and whenever they change. */
@@ -129,25 +134,36 @@ recomp_func_t gnome_test_kill_lookup(uint32_t va) {
     return on && va == 0x1011271Eu ? trace_getprop : NULL;
 }
 void gnome_test_kill_tick(void) {
-    static int armed = -1; static DWORD due;
-    if (armed < 0) { const char *e = getenv("GNOME_TEST_KILL"); armed = e && atoi(e) > 0; due = armed ? (DWORD)atoi(e) * 1000u : 0; if (armed) due = 0xFFFFFFFFu - due; }
-    if (armed != 1 || !RT()) return;
-    { static DWORD next; DWORD t = timeGetTime(); if ((int32_t)(t - next) >= 0) { next = t + 5000; fprintf(stderr, "[test-kill] waiting: render state %d, network game G982=%u, player G973=%u\n", (int16_t)MEM16(0x1013CF40u), G(982), G(973)); fflush(stderr); } }
-    if (due >= 0x80000000u) {                                       /* wait for a network mission, then count from its start */
+    static int armed = -1, nk, next_k; static DWORD start, at[8]; static char by[8][16];
+    if (armed < 0) {
+        const char *e = getenv("GNOME_TEST_KILL"), *k = getenv("GNOME_TEST_KILL_BY");
+        while (e && *e && nk < 8) { int v = atoi(e); if (v > 0) { at[nk] = (DWORD)v * 1000u; by[nk][0] = 0; nk++; } e = strchr(e, ','); if (e) e++; }
+        for (int i = 0; k && *k && i < nk; i++) { const char *c = strchr(k, ','); size_t n = c ? (size_t)(c - k) : strlen(k); if (n > 15) n = 15; memcpy(by[i], k, n); by[i][n] = 0; k = c ? c + 1 : NULL; }
+        armed = nk > 0;
+    }
+    if (armed < 1 || armed > 2 || !RT()) return;
+    if (armed == 1) {                                               /* wait for a network mission, then count from its start */
+        static DWORD next; DWORD t = timeGetTime(); if ((int32_t)(t - next) >= 0) { next = t + 5000; fprintf(stderr, "[test-kill] waiting: render state %d, network game G982=%u, player G973=%u\n", (int16_t)MEM16(0x1013CF40u), G(982), G(973)); fflush(stderr); }
         if ((int16_t)MEM16(0x1013CF40u) != 1 || !G(982)) return;
-        due = timeGetTime() + (0xFFFFFFFFu - due); return;
+        start = timeGetTime(); armed = 2; return;
     }
-    if ((int32_t)(timeGetTime() - due) < 0) return;
-    armed = 2;
-    uint32_t me = G(973), my_id = G(2234), target = 0;
+    if (next_k >= nk) { armed = 3; return; }
+    if ((int32_t)(timeGetTime() - (start + at[next_k])) < 0) return;
+    const char *who = by[next_k++];
+    uint32_t me = G(973), my_id = G(2234), target = 0, other = 0;
+    /* The other player's unit the game asked about most recently (units respawn with new ids, and a
+       destroyed unit must never be picked again: running 2078 on it reads a freed object). */
+    DWORD best = 0;
     for (int i = 0; i < 32; i++) if (seen_unit[i]) {
-        fprintf(stderr, "[test-kill] unit %u belongs to player %u%s\n", seen_unit[i], seen_owner[i], seen_owner[i] == my_id ? " (me)" : "");
-        int player = 0; for (int k = 0; k < 8; k++) if (G(2022 + k) && G(2022 + k) == seen_owner[i]) player = 1;
-        if (player && seen_owner[i] != my_id && seen_unit[i] != me && !target) target = seen_unit[i];   /* another player's unit, not the computer's */
+        int player = 0, dead = 0; for (int k = 0; k < 8; k++) { if (G(2022 + k) && G(2022 + k) == seen_owner[i]) player = 1; if (killed[k] == seen_unit[i]) dead = 1; }
+        if (player && !dead && seen_owner[i] != my_id && seen_unit[i] != me && seen_at[i] >= best) { target = seen_unit[i]; other = seen_owner[i]; best = seen_at[i]; }
     }
-    if (!target) { fprintf(stderr, "[test-kill] no other player's unit to destroy\n"); fflush(stderr); return; }
+    uint32_t killer = my_id;
+    if (!strcmp(who, "swap")) { killer = other; target = me; }      /* the other player kills this copy's own unit */
+    else if (*who && strcmp(who, "self")) killer = (uint32_t)atoi(who);
+    if (!target || !killer) { fprintf(stderr, "[test-kill] no unit to destroy\n"); fflush(stderr); return; }
+    if (next_k - 1 < 8) killed[next_k - 1] = target;
     uint32_t rt = RT(), fp = MEM32(rt + 0x35CFu), nfp = fp - 4u * 256u;
-    const char *by = getenv("GNOME_TEST_KILL_BY"); uint32_t killer = by && *by ? (uint32_t)atoi(by) : my_id;
     MEM32(nfp) = target; MEM32(nfp - 4) = killer; MEM32(nfp - 8) = 0;
     fprintf(stderr, "[test-kill] destroying unit %u, killer player %d, at %lu\n", target, (int32_t)killer, (unsigned long)timeGetTime()); fflush(stderr);
     uint32_t eax = g_eax, ecx = g_ecx, edx = g_edx, ebx = g_ebx, esp = g_esp, ebp = g_ebp, esi = g_esi, edi = g_edi, cur = g_cur_func;
@@ -209,6 +225,7 @@ void gnome_exec_script(void) {
             last_sid = sid; last_unit = unit;
         }
     }
+    { extern void gnome_fraglimit_enter(uint32_t); gnome_fraglimit_enter(sid); }   /* fraglimit.c: frag limit 1..20 */
     int kill = gnome_killfeed_enter(sid);
     /* Network lobby, joiner's TEAM column (a 1997 script bug). Lobby setup 7711 picks the team mode
        from this copy's own G1982 (deathmatch) / G1983 (team play): both -> 5 values, deathmatch
