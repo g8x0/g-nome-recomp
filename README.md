@@ -91,7 +91,18 @@
   <img src="docs/screenshots/companion-multiplayer.jpg" width="49%" alt="Companion launcher, Multiplayer page">
 </p>
 
-Every screenshot is a real capture of the running game or launcher (Hardware 3D), with no editing beyond cropping to the 4:3 picture. More, with notes on how each was taken, are in [Progress](Progress/README.md).
+**New in 0.1.18 to 0.1.21**
+
+| | |
+|---|---|
+| ![Scoreboard held with F6 in a three-player deathmatch](docs/screenshots/scoreboard.jpg) | ![HEALTH 67% on foot in a desert canyon](docs/screenshots/pilot-health.jpg) |
+| *Hold F6 for the scoreboard: kills against the frag limit, and deaths* | *On foot, the pilot's health is shown* |
+| ![Inside the Citadel: Team 1 holds the Citadel - 0:46](docs/screenshots/king-of-the-hill.jpg) | ![A building on the snow map in Hardware 3D](docs/screenshots/buildings-hardware3d.jpg) |
+| *King of the Hill shows who holds the Citadel and for how long* | *Buildings render solid again in Hardware 3D* |
+| ![AI killed Bob](docs/screenshots/ai-kill-message.jpg) | ![Companion launcher, Gameplay page](docs/screenshots/companion-gameplay.jpg) |
+| *Kills by AI players are announced* | *The launcher's Gameplay page: smarter AI* |
+
+Every screenshot is a real capture of the running game or launcher (Hardware 3D), with no editing beyond cropping to the 4:3 picture. The scoreboard, health, Citadel and AI-kill shots set up the situation with the game's test switches (forced kills, test damage, test boarding); the picture itself is the live game. More, with notes on how each was taken, are in [Progress](Progress/README.md).
 
 ## Status
 
