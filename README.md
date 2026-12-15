@@ -38,9 +38,9 @@ Something broke? In the launcher, **Tools > Make a bug report**, then [open an i
 
 ## What's new
 
+- **0.1.25**: **wide-screen menus** for 2D art mods (a 16:9 menu frame now fills the screen in True widescreen), a fix for menu art that let bits of the original menu show through at every edge, the modding guide first on the launcher's **Mods** page, and `tools/gnome_art.py`, which makes ready-to-paint wide-screen canvases and checks your art folder ([how](MODDING.md#wide-screen-menus-cockpits-and-huds)).
 - **0.1.24**: the **public game list** is live (host with *Multiplayer > List my game publicly*, find games with *Tools > Browse public games*), and the on-foot **pilot health readout** can be turned off (*Gameplay > Pilot health on screen*).
 - **0.1.23**: the [map editor](https://carl-prewitt.com/gnome-map-editor/), script mods, glTF model mods, the Mod browser, four new multiplayer modes, the co-op campaign, the spectator camera, photo mode, the kill-cam and new lighting.
-- **Next release**: **wide-screen menus** for 2D art mods (a 16:9 menu frame now fills the screen in True widescreen), a fix for menu art that let bits of the original menu show through at every edge, and `tools/gnome_art.py`, which makes ready-to-paint wide-screen canvases and checks your art folder ([how](MODDING.md#wide-screen-menus-cockpits-and-huds)).
 
 Every version's notes: [Releases](https://github.com/rages4calm/g-nome-recomp/releases).
 

@@ -6,7 +6,7 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
-## Wide-screen menu art and the menu offset (2026-12-15, after 0.1.24; committed, unreleased)
+## Wide-screen menu art and the menu offset (2026-12-15, shipped in 0.1.25)
 
 A modder's 16:9 menu frame "didn't work". Two causes, both fixed and proven on the hidden desktop:
 - **Menus never used the wide view** (rw_gpu_live.c: `gpu3d_view(W,H,state==0?1:wide)`), so 2D art extensions were cut to 4:3 in menus. Now state 0 uses `gnome_widescreen_menu_k()` (widescreen.c, = what a mission would get) when `gnome_art_extends()` (artmod.c) says a drawn replacement reaches past 0..640; other menus stay 4:3.
