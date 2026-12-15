@@ -1,0 +1,168 @@
+From 33ffa42c357ae4a6de6cfdbb760c010335fe7506 Mon Sep 17 00:00:00 2001
+From: rages4calm <10109900+rages4calm@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 09:57:45 -0600
+Subject: [PATCH 2/4] present: PRESENT_KEY_F10 leaves F10 to the game,
+ Ctrl+Shift+F10 is the menu
+
+F9, F11 and F12 could be left to a game through game_keys, F10 could
+not. menu_key covers a game whose F10 is its menu, but not one that
+presses F10 in play: G-Nome's F1-F10 are in-combat orders (F10 is
+self-destruct / sabotage target). Windows and SDL; present_selftest
+checks F10, F10 left to the game, and Ctrl+Shift+F10.
+---
+ docs/PRESENT.md                    |  4 +++-
+ runtime/present/present.h          |  4 +++-
+ runtime/present/present_sdl.c      | 12 +++++++-----
+ runtime/present/present_selftest.c | 13 +++++++++++++
+ runtime/present/present_win.c      | 19 ++++++++++++-------
+ 5 files changed, 38 insertions(+), 14 deletions(-)
+
+diff --git a/docs/PRESENT.md b/docs/PRESENT.md
+index 523069c..af1041c 100644
+--- a/docs/PRESENT.md
++++ b/docs/PRESENT.md
+@@ -69,7 +69,9 @@ int main(int argc, char** argv) {
+ | Alt+F4 | close |
+ 
+ They act on the first press, not on auto-repeat, and their releases are not passed on. A title can
+-leave F9, F11 or F12 to its game (`game_keys`: Warcraft's F9). A game whose own menu key is F10
++leave F9, F10, F11 or F12 to its game (`game_keys`: Warcraft's F9; G-Nome's F9 and F10, which are two
++of its in-combat F1-F10 orders). With F10 the game's, Ctrl+Shift+F10 and a right-click on the bars open
++the settings menu. A game whose own menu key is F10
+ (Warcraft II) names it in `menu_key`, and the settings menu offers it first. A title whose game has
+ no use for the right button (GTA) sets `menu_anywhere`, so a right-click anywhere opens the menu.
+ 
+diff --git a/runtime/present/present.h b/runtime/present/present.h
+index 586d5b7..f1d943f 100644
+--- a/runtime/present/present.h
++++ b/runtime/present/present.h
+@@ -12,6 +12,7 @@
+  *   F9               color: natural or vivid
+  *   F11, Alt+Enter   borderless fullscreen on the window's monitor
+  *   F10, right-click on the bars   the settings menu, which a title extends
++ *                                  (Ctrl+Shift+F10 when F10 is the game's)
+  *
+  * A title uses it one of two ways:
+  *   - its own window (a dos32 game): present_run() on the main thread; the
+@@ -59,7 +60,8 @@ typedef struct {
+ } present_frame;
+ 
+ /* Keys of the presenter's that a title can leave to its game (game_keys). */
+-enum { PRESENT_KEY_F9 = 1, PRESENT_KEY_F11 = 2, PRESENT_KEY_F12 = 4 };
++enum { PRESENT_KEY_F9 = 1, PRESENT_KEY_F11 = 2, PRESENT_KEY_F12 = 4,
++       PRESENT_KEY_F10 = 8 };   /* F10 the game's: Ctrl+Shift+F10 (or a right-click on the bars) is the menu */
+ 
+ /* What the title tells the presenter. A hook left NULL is not called. */
+ typedef struct {
+diff --git a/runtime/present/present_sdl.c b/runtime/present/present_sdl.c
+index 503cd1b..90f5d47 100644
+--- a/runtime/present/present_sdl.c
++++ b/runtime/present/present_sdl.c
+@@ -289,9 +289,10 @@ static int pc_scancode(SDL_Scancode s) {
+ 
+ /* A key of the presenter's that the title left to its game reads as no key of
+  * ours (SDLK_UNKNOWN), so it goes to the game. */
+-static SDL_Keycode game_key(SDL_Keycode k) {
++static SDL_Keycode game_key(SDL_Keycode k, int mod) {
+     int gk = present_title.game_keys;
+-    if ((k == SDLK_F9 && gk & PRESENT_KEY_F9) || (k == SDLK_F11 && gk & PRESENT_KEY_F11) || (k == SDLK_F12 && gk & PRESENT_KEY_F12))
++    if ((k == SDLK_F9 && gk & PRESENT_KEY_F9) || (k == SDLK_F11 && gk & PRESENT_KEY_F11) || (k == SDLK_F12 && gk & PRESENT_KEY_F12) ||
++        (k == SDLK_F10 && gk & PRESENT_KEY_F10 && !((mod & KMOD_CTRL) && (mod & KMOD_SHIFT))))   /* Ctrl+Shift+F10 stays the menu */
+         return SDLK_UNKNOWN;
+     return k;
+ }
+@@ -312,8 +313,9 @@ static void event(const SDL_Event* e) {
+         if (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST) { capture(0); release_mouse(); present_release_held(); }
+         break;
+     case SDL_KEYDOWN: {
+-        SDL_Keycode k = game_key(e->key.keysym.sym);
+-        int mod = e->key.keysym.mod, alt_enter = k == SDLK_RETURN && (mod & KMOD_ALT);
++        int mod = e->key.keysym.mod;
++        SDL_Keycode k = game_key(e->key.keysym.sym, mod);
++        int alt_enter = k == SDLK_RETURN && (mod & KMOD_ALT);
+         if (alt_enter || k == SDLK_F11) {
+             if (!e->key.repeat) { present_set_fullscreen(!g_present.fullscreen); changed(); }
+             s_enter_taken |= alt_enter;
+@@ -329,7 +331,7 @@ static void event(const SDL_Event* e) {
+         if (sc) present_key(sc, 1);   /* repeats too, as on a PC keyboard */
+         break; }
+     case SDL_KEYUP: {
+-        SDL_Keycode k = game_key(e->key.keysym.sym);
++        SDL_Keycode k = game_key(e->key.keysym.sym, e->key.keysym.mod);
+         if (k == SDLK_F9 || k == SDLK_F10 || k == SDLK_F11 || k == SDLK_F12) return;
+         if (k == SDLK_RETURN && s_enter_taken) { s_enter_taken = 0; return; }
+         int sc = pc_scancode(e->key.keysym.scancode);
+diff --git a/runtime/present/present_selftest.c b/runtime/present/present_selftest.c
+index 2506319..4674bb9 100644
+--- a/runtime/present/present_selftest.c
++++ b/runtime/present/present_selftest.c
+@@ -208,6 +208,19 @@ int main(int argc, char** argv) {
+         MSG f11 = { h, WM_KEYDOWN, VK_F11, 0 }, f12 = { h, WM_KEYDOWN, VK_F12, 0 }, f9 = { h, WM_KEYDOWN, VK_F9, 0 };
+         check("attach: F11 is ours, F9 and F12 the game's", present_takes_message(&f11) && !present_takes_message(&f12) &&
+               !present_takes_message(&f9));
++        {   /* F10 is the menu unless the title leaves it to its game; then Ctrl+Shift+F10 is */
++            MSG f10 = { h, WM_KEYDOWN, VK_F10, 0 };
++            BYTE ks[256], held[256];
++            int own = present_takes_message(&f10);
++            present_title.game_keys |= PRESENT_KEY_F10;
++            int game = !present_takes_message(&f10);
++            GetKeyboardState(ks); memcpy(held, ks, sizeof held);
++            held[VK_CONTROL] = held[VK_SHIFT] = 0x80; SetKeyboardState(held);
++            int chord = present_takes_message(&f10);
++            SetKeyboardState(ks);
++            present_title.game_keys &= ~PRESENT_KEY_F10;
++            check("attach: F10 the menu; with PRESENT_KEY_F10 the game's, Ctrl+Shift+F10 still the menu", own && game && chord);
++        }
+         SendMessageA(h, WM_KEYDOWN, VK_F12, 0);
+         SendMessageA(h, WM_MOUSEMOVE, 0, MAKELPARAM(600, 400));
+         check("attach: F12 and the mouse reach the game's procedure, the mouse unmapped",
+diff --git a/runtime/present/present_win.c b/runtime/present/present_win.c
+index 882b3bb..8bdf58b 100644
+--- a/runtime/present/present_win.c
++++ b/runtime/present/present_win.c
+@@ -348,13 +348,18 @@ static void menu_at_mouse(void) {
+     menu_at(p.x, p.y);
+ }
+ 
++/* F10 left to the game (PRESENT_KEY_F10): the menu is Ctrl+Shift+F10. */
++static int settings_chord(void) { return (GetKeyState(VK_CONTROL) & 0x8000) && (GetKeyState(VK_SHIFT) & 0x8000); }
++static const char* settings_key(void) { return present_title.game_keys & PRESENT_KEY_F10 ? "Ctrl+Shift+F10" : "F10"; }
++
+ /* The presenter's keys: F9, F10, F11, F12 and Alt+Enter, less any the title
+- * leaves to its game (Warcraft's F9), and the picture's (F9, F12) when the
+- * game draws its window itself. */
++ * leaves to its game (Warcraft's F9; G-Nome's F9 and F10, two of its F1-F10
++ * orders), and the picture's (F9, F12) when the game draws its window itself. */
+ static int is_ours(WPARAM vk, LPARAM lp) {
+     int gk = present_title.game_keys | (s_attached ? PRESENT_KEY_F9 | PRESENT_KEY_F12 : 0);
+-    return (vk == VK_F9 && !(gk & PRESENT_KEY_F9)) || vk == VK_F10 || (vk == VK_F11 && !(gk & PRESENT_KEY_F11)) ||
+-           (vk == VK_F12 && !(gk & PRESENT_KEY_F12)) || (vk == VK_RETURN && (lp & (1 << 29)));
++    return (vk == VK_F9 && !(gk & PRESENT_KEY_F9)) || (vk == VK_F10 && (!(gk & PRESENT_KEY_F10) || settings_chord())) ||
++           (vk == VK_F11 && !(gk & PRESENT_KEY_F11)) || (vk == VK_F12 && !(gk & PRESENT_KEY_F12)) ||
++           (vk == VK_RETURN && (lp & (1 << 29)));
+ }
+ 
+ /* One of them on its first press (holding F12 no longer runs through the
+@@ -559,8 +564,8 @@ static void adopt(HWND h) {
+     RECT r = first_place(0, 0);
+     SetWindowPos(h, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+     s_game_proc = (WNDPROC)SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)adopted_proc);
+-    fprintf(stderr, "[present] the game's window: scaling %s (F10 settings, F11 fullscreen, F12 scaling, F9 color)\n",
+-            present_scale_name(g_present.scale));
++    fprintf(stderr, "[present] the game's window: scaling %s (%s settings, F11 fullscreen, F12 scaling, F9 color)\n",
++            present_scale_name(g_present.scale), settings_key());
+     if (g_present.fullscreen) present_set_fullscreen(1);
+ }
+ 
+@@ -578,7 +583,7 @@ void present_attach(void* hwnd) {
+     RECT r = first_place(cr.right, cr.bottom);   /* its last place, else its own size, centered */
+     SetWindowPos(h, HWND_NOTOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED);
+     s_game_proc = (WNDPROC)SetWindowLongPtrA(h, GWLP_WNDPROC, (LONG_PTR)adopted_proc);
+-    fprintf(stderr, "[present] the game's window, drawn by the game (F10 settings, F11 fullscreen)\n");
++    fprintf(stderr, "[present] the game's window, drawn by the game (%s settings, F11 fullscreen)\n", settings_key());
+     if (g_present.fullscreen) present_set_fullscreen(1);
+ }
+ 
+-- 
+2.50.1.windows.1
+

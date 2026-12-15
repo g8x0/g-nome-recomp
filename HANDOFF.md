@@ -6,6 +6,12 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## pcrecomp upstream (2026-12-15)
+
+- The dplay32 EnumAddressTypes fix (upstream/pcrecomp-dplay32-enum-address-types.patch, PR #272) was merged upstream as 0209135. Our `gn_enum_address_types` in native/main.c can go once `.tools/pcrecomp` is re-pinned past it.
+- PR https://github.com/sp00nznet/pcrecomp/pull/287 (branch rages4calm:pcrecomp-mute-f10-dplog, patches in upstream/mute-f10-dplog/): PCRECOMP_MUTE keeps the player's mixer level (measured: a 40% slider read 0% after a muted run and 100% after =0 on main); PRESENT_KEY_F10 (F10 the game's, Ctrl+Shift+F10 the menu); PCRECOMP_DPLOG=0 is off, the log goes to stderr, plus search/connection/target-address lines. When it lands and we re-pin: set `PRESENT_KEY_F10` in graphics.c's `present_title.game_keys` and drop the F10 and dplay32 rewrites from tools/prepare_present.py (keep `PCRECOMP_DPLOG` on for players' logs by setting it in the launcher's environment, since upstream's default is off).
+- Found, not fixed (reported in #287): with PCRECOMP_DPLOG on, dplay32_selftest's joiner often exits C0000005 after Close, on upstream main too.
+
 ## Wide-screen menu art and the menu offset (2026-12-15, shipped in 0.1.25)
 
 A modder's 16:9 menu frame "didn't work". Two causes, both fixed and proven on the hidden desktop:
