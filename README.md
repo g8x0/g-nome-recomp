@@ -48,7 +48,7 @@
 - **Smarter AI** (launcher *Gameplay* page, on by default): in multiplayer, AI players steer around terrain, lead their shots and stay in sync on every player's screen instead of driving into hills. In the campaign, only your AI partners get smarter: they follow your path (across bridges too) and aim better, while enemies play exactly as in 1997. Either can be switched back to the original AI.
 - **Photo mode (F7)**: freezes the mission and frees the camera: mouse to look, W/A/S/D and Q/E to fly, Z/X to zoom, F5 saves a PNG to `Pictures\G-Nome`.
 - **Kill-cam** (single player, launcher *Gameplay* page): when your unit is destroyed, the last seconds replay from behind your killer or circling your unit. Space skips it.
-- **Health readout on foot**: when you leave your HAWC, the pilot's health shows in the helmet view (it turns red at 25%).
+- **Health readout on foot**: when you leave your HAWC, the pilot's health shows in the helmet view (it turns red at 25%). *Gameplay > Pilot health on screen* turns it off.
 - Fixes for things the 1997 game got wrong: a pilot ejected into a ridge or a unit stuck in a wall is freed; recentering (Space) lands exactly on centre and turns auto-tracking off; IFF codes show from the start of a mission.
 - Xbox-style controller support, with optional inverted aim.
 - Optional MechWarrior-style controls: mouse aim and torso twist, WASD movement, mouse buttons fire. See [Controls](#controls).

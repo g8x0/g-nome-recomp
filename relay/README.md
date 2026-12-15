@@ -22,11 +22,10 @@ holds a name, map, mode, players, version and a password flag; never an address 
 game. Limits: 300 listed games, names cut to 32 characters, 60 list reads and 10 join tries a minute per address,
 updates at most every 5 s and only from the host's own connection.
 
-### Deploying this version (the owner does this, once)
+### Deploying this version
 
-The public game list needs this version of the relay. Until it is deployed, G-Nome 0.1.23's *Tools > Browse public
-games* says the list isn't switched on yet; playing by code works either way.
-
+This version is live (deployed 2026-12-15): `/health` answers `g-nome relay 2` and G-Nome 0.1.23's *Tools > Browse
+public games* shows hosted games. To deploy it again, or after a change:
 
 1. In this folder: `npx wrangler login` (opens the browser for the Cloudflare account that owns
    `g-nome-relay`), if this PC isn't logged in yet.
