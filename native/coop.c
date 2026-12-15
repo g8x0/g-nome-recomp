@@ -21,7 +21,7 @@
    - Host: GNOME_COOP_MISSION=<key 1..22> (launcher: Multiplayer > Co-op campaign) puts that key in G2118
      (and Cooperative, no team play) whenever the lobby sends settings (7746/7747) and at launch (7753), so
      joiners need nothing: an unpatched copy would load the mission as two single-player games.
-   - 2523 (placement): the object table gets 2 spare rows per extra player, skipped (column 6 = 1), so
+   - 2523 (placement): the object table gets 2 spare rows per extra player (+ 1 for player 1's eject pilot), skipped (column 6 = 1), so
      every copy has the same rows and the same ids. The copy goes in through RTLIB32's resource slot
      (RtGetResource 0x1001182D: +0 header, +4 size); TableGet (0x10006798) reads the cells through the
      header's first dword, so the copy's header points at its own cells. TableDim keeps the old row count
@@ -42,6 +42,9 @@
      the ending scripts run on the joiner too (2246's timer runs 2245 -> 2243). A player's pilot
      killed on the host's copy (2242 on a unit whose 77 is another player's dpid) loses the mission: in
      1997 the campaign is lost when the pilot dies, and that stays true for every player.
+   - A player whose own HAWC is destroyed with nobody aboard (every player in a mission that starts in a
+     HAWC) ejects a pilot made in his free row, as single player ejects the pilot it put aboard; see
+     eject_pilot(). GNOME_COOP_EJECT=0: no eject, that is his death.
    - G2119 (the campaign row 8318 records objectives in) is the co-op mission while it runs, and is put
      back afterwards.
    - Host: units a mission script adds later (2527 outside the above) are listed too, so their AI runs on
@@ -49,10 +52,19 @@
    GNOME_COOP=0 turns all of it off on this copy. [coop] lines in runtime.log: the set-up, the rows, a
    position line every 5 s in play (GNOME_TRACE_COOP=1: every second; =2 also logs every script call), the
    result.
+   Joiners' shots need nothing from here (checked 2026-12-14): every copy flies every shot (1682, update script
+   1734 -> Projectile_Update -> 2228 -> 1709), but 2291 changes a part's health only on the copy whose G1987 lists
+   the unit (AI: the host) and sends NetDPSendDamage, and the kill (2078 with the shooter's dpid) comes from
+   there. Seen in tests: a joiner's hits on the host, "Bob killed ..." on the joiner's killfeed. Things that look
+   like "no damage" but are not: a held energy weapon fires weak short shots (charge-scaled: the pilot's PRIF44
+   at 30% charge flies ~3.5 units, the enemy was 4 away), and a HAWC's flechettes do about 1 per hit, so killing
+   a HAWC takes minutes. A joiner boards a HAWC the host owns by the network steal (2240 -> NetDPSendSteal).
    Tests (gnome_test_env, hidden test desktop only): GNOME_TEST_COOP_KILL=s[,s..] destroys the nearest live
    enemy vehicle s seconds into play through the kill script 2078 as this player (host); GNOME_TEST_COOP_NEAR=s
-   (host) pulls the nearest enemy vehicle to the last player; GNOME_TEST_COOP_AIM=s keeps this copy's unit
-   facing the nearest enemy vehicle for 60 s. */
+   (every copy) pulls the nearest enemy vehicle to 4 units of the last player's unit (or the HAWC he is in), and
+   with GNOME_TEST_COOP_WEAK that enemy's parts keep 1 health; GNOME_TEST_COOP_AIM=s keeps this copy's unit
+   facing the nearest enemy vehicle for 60 s; GNOME_TEST_COOP_BOARD=s (joiner) boards the player's spare HAWC;
+   GNOME_TEST_COOP_GOD (every copy) keeps players alive; GNOME_TEST_COOP_END=s (host) wins the mission. */
 #include <windows.h>
 #include <math.h>
 #include <stdarg.h>
@@ -200,6 +212,8 @@ static int won;                              /* this copy's co-op mission ended 
 static uint32_t saved_2119; static int have_2119;
 static DWORD play_start;
 static uint32_t kill_unit_2242;            /* host: a player's unit going through 2242 */
+static uint32_t g_pilot_cat; static int hawc_start;   /* adapt(): the pilot catalog; players start in HAWCs */
+static int ejected[8];                     /* per ordinal: his eject pilot has been made */
 
 static void config(void) {
     if (cfg >= 0) return;
@@ -213,7 +227,7 @@ static int32_t *cell(uint32_t row, uint32_t col) { return (int32_t *)(big + 60 +
 
 /* 2523 is about to place table `id`: append the spare rows. */
 static uint32_t spare_rows;
-static uint32_t prow[8][2];                  /* per extra player: his two rows (pilot, HAWC) */
+static uint32_t prow[8][2];                  /* per extra player: his two rows (pilot, HAWC); prow[0][0]: player 1's eject pilot */
 static int32_t porig[8][2][2];               /* what those rows held before (columns 0 and 1) */
 static int reused;                           /* 1: the rows are borrowed scenery rows, not appended ones */
 
@@ -247,7 +261,7 @@ static void enlarge(uint32_t id) {
     uint32_t p = MEM32(sl), size = MEM32(sl + 4u);
     if (!p || MEM32(p + 0x10u) != 2) { LOG("table %u is not a 2-D table; no extra players", id); return; }
     uint32_t rows = MEM32(p + 0x28u), c = MEM32(p + 0x2Cu), stride = MEM32(p + 0x14u);
-    uint32_t add = 2u * (uint32_t)(nplayers - 1);
+    uint32_t add = 2u * (uint32_t)(nplayers - 1) + 1u;             /* + player 1's eject row (see eject_pilot) */
     if (stride != c || c < 7 || 60u + 4u * rows * c > size) { LOG("table %u: unexpected layout (%u x %u, stride %u, %u bytes)", id, rows, c, stride, size); return; }
     if (MEM32(p) != p + 60u) { LOG("table %u: data is not after its header; no extra players", id); return; }
     /* Units are named on the wire by their row, one byte. A table that has no room below 256 (4-3 War Zone:
@@ -255,28 +269,27 @@ static void enlarge(uint32_t id) {
        flat with SetLevel) are placed once and never send or receive a network message, so their row number
        is free to name a player's unit; the decal itself stays where it is. */
     reused = rows + add > 256u;
-    if (reused && !getenv("GNOME_COOP_LEND_ROWS")) {               /* untested yet (4-3): off unless asked for */
-        LOG("table %u has %u rows: no room for %u more under the one-byte network id (GNOME_COOP_LEND_ROWS=1 lends decal rows, untested)", id, rows, add);
-        return;
-    }
+    { const char *e = getenv("GNOME_COOP_LEND_ROWS");                /* 4-3 tested 2026-12-14; =0 turns it off */
+      if (reused && e && *e == '0') { LOG("table %u has %u rows: no room for %u more under the one-byte network id (GNOME_COOP_LEND_ROWS=0)", id, rows, add); return; } }
     if (reused) {
         uint32_t need = add, got = 0, top = rows < 256u ? rows : 256u;
         const uint32_t *cells = (const uint32_t *)ADDR(p + 60u);
         for (uint32_t r = top - 1u; r >= 1u && got < need; r--) {
             int32_t k = catalog_class((int32_t)cells[r * c]);
-            if ((k == 250 || k == 251) && cells[r * c + 6u] == 0) { prow[1 + got / 2u][got % 2u] = r; got++; }
+            if ((k == 250 || k == 251) && cells[r * c + 6u] == 0) { if (got + 1u == need) prow[0][0] = r; else prow[1 + got / 2u][got % 2u] = r; got++; }
         }
         if (got < need) { LOG("table %u has %u rows and too few decal rows to lend (%u of %u)", id, rows, got, need); return; }
         add = 0;
     } else {
         for (int k = 1; k < nplayers; k++) { prow[k][0] = rows + 2u * (uint32_t)(k - 1); prow[k][1] = prow[k][0] + 1u; }
+        prow[0][0] = rows + add - 1u;
     }
     uint32_t nsize = 60u + 4u * (rows + add) * c;
     big = hle_alloc(nsize);
     memcpy(big, (const void *)ADDR(p), 60u + 4u * rows * c);
     cols = c; old_rows = rows;
     for (uint32_t r = rows; r < rows + add; r++) *cell(r, 6) = 1;  /* skipped by 2523: placed later */
-    for (int k = 1; k < nplayers; k++) for (int j = 0; j < 2; j++) { porig[k][j][0] = *cell(prow[k][j], 0); porig[k][j][1] = *cell(prow[k][j], 1); }
+    for (int k = 0; k < nplayers; k++) for (int j = 0; j < 2; j++) if (k || !j) { porig[k][j][0] = *cell(prow[k][j], 0); porig[k][j][1] = *cell(prow[k][j], 1); }
     MEM32(hle_va(big)) = hle_va(big) + 60u;                         /* header +0 = where the cells are (TableGet reads it) */
     MEM32(hle_va(big) + 0x04u) = nsize - 60u;
     /* the rows stay hidden (TableDim = the old count) until adapt() fills them: the start script and the
@@ -291,7 +304,8 @@ static void enlarge(uint32_t id) {
 
 static void put_back(void) {
     if (!big) return;
-    for (int k = 1; k < nplayers; k++) for (int j = 0; j < 2; j++) {
+    for (int k = 0; k < nplayers; k++) for (int j = 0; j < 2; j++) {
+        if (!k && j) continue;
         uint32_t r = prow[k][j], u = (uint32_t)*cell(r, 1);
         if (u && (int32_t)u != porig[k][j][1] && object(u)) script(2276, 2, (int32_t)u, 1);
         *cell(r, 0) = porig[k][j][0]; *cell(r, 1) = porig[k][j][1];
@@ -318,6 +332,7 @@ static void adapt(void) {
     int32_t cls = prop(h_unit, 0), team = prop(h_unit, 54), side = prop(h_unit, 115), iff = prop(h_unit, 113);
     uint32_t pilot_cat = cls < 100 ? catalog_of(h_unit) : 5u;
     if (pilot_cat == 0xFFFFFFFFu) pilot_cat = 5u;
+    g_pilot_cat = pilot_cat; hawc_start = cls >= 100; memset(ejected, 0, sizeof ejected);
     /* the HAWC a pilot gets: H itself, or the nearest empty vehicle on the player's side */
     uint32_t veh = 0, veh_cat = 0xFFFFFFFFu;
     if (cls >= 100 && cls < 200) { veh = h_unit; veh_cat = catalog_of(h_unit); }
@@ -410,11 +425,51 @@ static void save_progress(void) {
     } else LOG("progress: mission %u won, already unlocked (G2428 %u)", k, G(2428));
 }
 
+/* the dpid of the player driving unit (a HAWC carries its pilot in 78 and has no 77 of its own) */
+static int32_t owner_of(uint32_t unit) {
+    int32_t o = prop(unit, 77);
+    if (o <= 0 && prop(unit, 0) >= 100) { uint32_t in = (uint32_t)prop(unit, 78); if (in) o = prop(in, 77); }
+    return o;
+}
 static int is_player_unit(uint32_t unit) {
     int32_t o = prop(unit, 77);
     if (o <= 0) return 0;
     for (int i = 0; i < nplayers; i++) if ((uint32_t)o == dpids[i]) return 1;
     return 0;
+}
+
+/* A player's own HAWC is destroyed with nobody aboard. In single player the mission's HAWC carries a pilot
+   (2094's pilot-aboard branch, single player only), so 2242 -> 2278 -> 2241 ejects him and he plays on foot.
+   In a network game nobody is aboard: 2241 had no pilot to eject, 2276 freed the HAWC, and G973 still named
+   it, so the HUD (1216 -> 1217 -> 1219 -> 582) read the freed unit and the copy crashed (1-5, the joiner).
+   So every copy makes that player's pilot in his free row (player 1: the extra row enlarge() adds; others:
+   their pilot row, unused when they start in a HAWC), the same row and id on every copy, and puts him
+   aboard (78) before 2278 runs: 2241 then ejects him, and on the owner's copy 2088 makes him G973 and he is
+   listed in G1987. Once only: if the pilot is gone too, the HAWC goes the single-player no-eject way
+   (property 100 = 0: 2242 -> 2243(1), the death camera), which is the player's death (see 2242 below). */
+static int ord_of(int32_t dpid) { for (int i = 0; i < nplayers; i++) if ((uint32_t)dpid == dpids[i]) return i; return -1; }
+static uint32_t eject_made;                /* the pilot eject_pilot() made for the 2242 running now */
+static uint32_t g973_2242;                 /* G973 when the outermost 2242 began */
+static void eject_pilot(uint32_t hawc) {
+    int k = ord_of(prop(hawc, 77));
+    uint32_t r = k < 0 ? 0 : prow[k][0];
+    if (k < 0 || !big || !r || !hawc_start || ejected[k] || (getenv("GNOME_COOP_EJECT") && *getenv("GNOME_COOP_EJECT") == '0')) {
+        set_prop(hawc, 100, 0);
+        LOG("player %d's HAWC %u destroyed with nobody aboard: no pilot to eject, his death", k + 1, hawc);
+        return;
+    }
+    ejected[k] = 1;
+    uint32_t p = script(2527, 8, (int32_t)r, (int32_t)table_id, (int32_t)g_pilot_cat, (int32_t)hawc, 0, 0, 2, 0);
+    if (!p || !object(p)) { set_prop(hawc, 100, 0); LOG("player %d's HAWC %u: the eject pilot was not made (row %u), his death", k + 1, hawc, r); return; }
+    *cell(r, 1) = (int32_t)p; *cell(r, 0) = (int32_t)g_pilot_cat;
+    script(2094, 4, (int32_t)p, prop(hawc, 115), prop(hawc, 54), 1);
+    set_prop(p, 113, prop(hawc, 113)); set_prop(p, 47, 2242);
+    set_prop(p, 77, prop(hawc, 77));
+    set_prop(p, 18, 5000 + 11 * (int32_t)slots[k]); set_prop(p, 128, 5000 + 11 * (int32_t)slots[k]);
+    set_prop(p, 19, 0); set_prop(p, 143, 0);
+    set_prop(hawc, 78, (int32_t)p);
+    eject_made = p;
+    LOG("player %d's HAWC %u destroyed with nobody aboard: pilot %u (row %u) ejects", k + 1, hawc, p, r);
 }
 
 static void send_result(int win, const char *why) {
@@ -424,6 +479,9 @@ static void send_result(int win, const char *why) {
     script(5989, 2, team, win);                                     /* message 1700 to every copy */
     LOG("host result: %s (%s), team %d sent to every player", win ? "WON" : "LOST", why, team);
 }
+
+/* GNOME_TEST_COOP_GOD (tests, every copy): players' units take no damage and cannot be killed */
+static int test_god(void) { static int g = -1; if (g < 0) g = gnome_test_env("GNOME_TEST_COOP_GOD") != NULL; return g; }
 
 /* ---------------------------------------------------------------- hooks (timertrace.c gnome_exec_script) */
 /* Before script `sid` runs. 1 = skip it (the caller returns 1 for it). */
@@ -472,25 +530,44 @@ int gnome_coop_enter(uint32_t sid) {
     if (!active || !net()) return 0;
     int host = is_host();
     switch (sid) {
+    case 2276:                                                      /* (unit, ..): frees the unit */
+        /* RENDER's object slot keeps pointing at the freed memory, so object() cannot tell: forget the id
+           here (the game's own 2276 clears its row's cell) or the position line reads freed memory */
+        if (h_unit == L0) h_unit = 0;
+        for (int k = 0; k < 8; k++) for (int j = 0; j < 2; j++) if (extra_unit[k][j] == L0) extra_unit[k][j] = 0;
+        return 0;
+    case 2241:                                                      /* (vehicle, ..): its pilot (78) gets out */
+        { int k = ord_of(prop(L0, 77)); uint32_t in = (uint32_t)prop(L0, 78);
+          if (playing && k >= 0 && in && prop(L0, 0) >= 100) { if (k == 0) h_unit = in; else extra_unit[k][0] = in; } }
+        return 0;
     case 2242:
-        depth_2242++;
-        if (host && L0 != G(973) && is_player_unit(L0) && !prop(L0, 100) && prop(L0, 0) < 100) kill_unit_2242 = L0;
+        if (!depth_2242++) g973_2242 = G(973);
+        if (playing && prop(L0, 0) >= 100 && prop(L0, 0) < 200 && !prop(L0, 78) && is_player_unit(L0)) eject_pilot(L0);
+        if (host && L0 != G(973) && is_player_unit(L0) && !prop(L0, 100) && (prop(L0, 0) < 100 || !prop(L0, 78))) kill_unit_2242 = L0;
         return 0;
     case 2247: depth_2247++; return 0;
     case 2248: depth_2248++; return 0;
     case 5966: net_creates++; return 0;
     case 2228: {                                                    /* a projectile touches something */
-        int32_t o = prop(prop(L0, 42), 77);
+        int32_t o = owner_of((uint32_t)prop(L0, 42));
         if (o > 0 && (uint32_t)o != G(2234)) { coll_other++; if (L1 && prop(L1, 77) == -1) coll_other_ai++; }
         if (o > 0 && (uint32_t)o == G(2234)) { coll_own++; if (L1 && prop(L1, 77) == -1) coll_own_ai++; }
         return 0; }
     case 1709: {                                                    /* (target, part, projectile): damage */
-        uint32_t L2 = MEM32(fp - 8); int32_t o = prop(prop(L2, 42), 77);
+        uint32_t L2 = MEM32(fp - 8); int32_t o = owner_of((uint32_t)prop(L2, 42));
         if (o > 0 && (uint32_t)o != G(2234)) hit_other++;
         hits_any++;
         return 0; }
     case 1682: shooter_1682 = L0; return 0;
-    case 2291: if (prop(L0, 77) == -1 && prop(L0, 0) >= 100 && prop(L0, 0) < 200) ai_hits++; return 0;
+    case 2078:                                                      /* kill(unit, killer's dpid, from network) */
+        if (test_god() && is_player_unit(L0)) return 1;
+        if (prop(L0, 77) == -1 && prop(L0, 0) >= 100 && prop(L0, 0) < 200)
+            LOG("enemy %u (row %d) destroyed, killer dpid %d%s", L0, prop(L0, 11), (int32_t)L1, (int32_t)L1 > 0 && (uint32_t)L1 != G(2234) ? " (another player)" : "");
+        return 0;
+    case 2291:                                                      /* (unit, part, damage, ..): a part loses health */
+        if (test_god() && is_player_unit(L0)) return 1;
+        if (prop(L0, 77) == -1 && prop(L0, 0) >= 100 && prop(L0, 0) < 200) ai_hits++;
+        return 0;
     /* objectives and the mission's radio messages: the host's are everyone's. 8318(objective, state)
        records an objective, 314(text, x) is the mission scripts' message line (only mission scripts call
        it). The host forwards both (1750, 1751); a joiner shows only what the host sends. */
@@ -522,7 +599,7 @@ void gnome_coop_leave(uint32_t sid, uint32_t ret) {
         if (active) adapt();
         return;
     case 1682: {                                                    /* (shooter, weapon, ..): the projectile or 0 */
-        int32_t o = prop(shooter_1682, 77);
+        int32_t o = owner_of(shooter_1682);
         if (active && o > 0 && (uint32_t)o != G(2234)) { made_other++; if (MEM32(RT() + RET_OFF)) made_other_ok++; }
         return; }
     case 7966:                                                      /* a game message was read into G2243 */
@@ -534,6 +611,13 @@ void gnome_coop_leave(uint32_t sid, uint32_t ret) {
         return;
     case 2242:
         if (depth_2242) depth_2242--;
+        if (!depth_2242 && playing && G(973) != g973_2242 && G(973) && prop(G(973), 0) < 100 && prop(G(973), 77) == (int32_t)G(2234)) {
+            uint32_t p = G(973);                                    /* this player got out of his HAWC: his pilot */
+            script(5958, 1, (int32_t)p);                            /* is listed, so this copy sends his updates */
+            set_prop(p, 18, 5000 + 11 * (int32_t)slots[me_ord]); set_prop(p, 128, 5000 + 11 * (int32_t)slots[me_ord]);
+            LOG("ejected: this player is pilot %u now (was %u)", p, g973_2242);
+        }
+        if (eject_made) { uint32_t p = eject_made; eject_made = 0; if (!object(p)) LOG("eject: pilot %u is gone", p); }
         if (kill_unit_2242) {
             uint32_t u = kill_unit_2242; kill_unit_2242 = 0;
             LOG("host: player pilot %u (dpid %d) died", u, prop(u, 77));
@@ -545,7 +629,9 @@ void gnome_coop_leave(uint32_t sid, uint32_t ret) {
     case 5991: if (depth_5991) depth_5991--; return;
     case 2527:                                                      /* host: a mission script's new unit */
         (void)ret;   /* ExecScript's eax is the statement status; a script's return value is at rt+0x3E1F */
-        if (active && !in_adapt && net() && is_host() && MEM32(RT() + RET_OFF)) {
+        /* only once adapt() has made G1987: a start script that places units with 2527 itself (4-2) runs before
+           that, and 5958 on the missing list crashed the host; 5957 lists those units in adapt() anyway */
+        if (active && playing && !in_adapt && net() && is_host() && MEM32(RT() + RET_OFF)) {
             uint32_t u = MEM32(RT() + RET_OFF); int32_t c = prop(u, 0);
             if (((c >= 100 && c < 231) || c == 232 || c == 234) && prop(u, 77) <= 0) {
                 script(5958, 1, (int32_t)u);
@@ -570,7 +656,7 @@ void gnome_coop_tick(void) {
         units[nu++] = h_unit;
         for (int k = 1; k < nplayers && nu < 8; k++) units[nu++] = extra_unit[k][0];
         for (int i = 0; i < nu; i++) {
-            float x, z; uint32_t u = units[i];
+            float x, z; uint32_t u = units[i]; if (!u) continue;
             /* a pilot in a HAWC: the HAWC carries him (its 78 is the pilot) */
             if (big) for (uint32_t r = 1; r < old_rows + spare_rows; r++) { uint32_t w = (uint32_t)*cell(r, 1); if (w && w != u && (uint32_t)prop(w, 78) == u) { u = w; break; } }
             if (pos(u, &x, &z)) n += _snprintf(line + n, sizeof line - n, " | P%d unit %u (77=%d) %.0f,%.0f", i + 1, u, prop(u, 77), x, z);
@@ -632,8 +718,35 @@ void gnome_coop_tick(void) {
                 ext(EXT_SETPOSITION, 4, (int32_t)target, (int32_t)lroundf((px + dx / d * 4.0f) * 100.0f), (int32_t)lroundf(y * 100.0f),
                     (int32_t)lroundf((pz + dz / d * 4.0f) * 100.0f));
                 LOG("test near: enemy %u moved next to player %d's unit %u", target, nplayers, pu);
+                /* GNOME_TEST_COOP_WEAK (tests, every copy): that enemy's parts keep 1 health point (column 3 of its
+                   part table, property 85), so one real hit of any weapon destroys a part through 1709 -> 2291 */
+                uint32_t t = (uint32_t)prop(target, 85), sl = t ? SLOT(t) : 0, h = sl ? MEM32(sl) : 0;
+                if (gnome_test_env("GNOME_TEST_COOP_WEAK") && h && MEM32(h + 0x10u) == 2) {
+                    uint32_t rows = MEM32(h + 0x28u), cs = MEM32(h + 0x14u);
+                    for (uint32_t r = 0; r < rows; r++) { MEM32(MEM32(h) + 4u * (r * cs + 1u)) = 0; MEM32(MEM32(h) + 4u * (r * cs + 3u)) = 1; }
+                    LOG("test weak: enemy %u's %u parts now have no armour and 1 health", target, rows);
+                }
             }
         }
+    }
+    /* GNOME_TEST_COOP_END=s (tests, host): s seconds into play the host wins the mission (2243(2), as when its
+       objectives are complete), so the end path can be checked on every mission without playing it */
+    static int end_s = -1;
+    if (end_s < 0) { const char *e = gnome_test_env("GNOME_TEST_COOP_END"); end_s = e ? atoi(e) : 0; }
+    if (end_s > 0 && is_host() && (int32_t)(now - (play_start + (DWORD)end_s * 1000u)) >= 0) {
+        end_s = 0;
+        LOG("test end: host ends the mission as won");
+        script(2243, 1, 2);
+    }
+    /* GNOME_TEST_COOP_BOARD=s (tests): s seconds into play a joiner's pilot boards his spare HAWC (2240, as walking into its hatch) */
+    static int board_s = -1;
+    if (board_s < 0) { const char *e = gnome_test_env("GNOME_TEST_COOP_BOARD"); board_s = e ? atoi(e) : 0; }
+    if (board_s > 0 && me_ord > 0 && (int32_t)(now - (play_start + (DWORD)board_s * 1000u)) >= 0) {
+        board_s = 0;
+        uint32_t p = extra_unit[me_ord][0], v = extra_unit[me_ord][1];
+        if (p && v) ext(EXT_POINTATXZ, 2, (int32_t)p, (int32_t)v);  /* 2240 boards only a HAWC the pilot faces */
+        uint32_t r = (p && v) ? script(2240, 3, (int32_t)p, (int32_t)v, 0) : 0;   /* the network way: steal request to the owner */
+        LOG("test board: pilot %u -> HAWC %u: 2240 returned %u, G973 = %u, HAWC 78 = %d", p, v, r, G(973), prop(v, 78));
     }
     /* GNOME_TEST_COOP_AIM=s (tests): from s seconds on, for 60 s, this copy's unit keeps facing the nearest
        enemy vehicle (PointAtXZ), so held fire keys hit it. */

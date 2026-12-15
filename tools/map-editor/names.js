@@ -18,6 +18,7 @@
 
 const RACE = { H: "Union", S: "Scorp", D: "Darken", M: "Merc" };
 const ENV_OF_TYPE = { 5: "desert", 6: "ice", 7: "green", 8: "dark" };
+const ENVS = ["desert", "ice", "green", "dark"];
 const ENV_OF_LETTER = { D: "desert", I: "ice", G: "green", M: "dark", S: "desert", H: "ice" };
 const VEHICLE = {
   141: "Sentry HAWC", 142: "Tactical Defense HAWC", 143: "Cruiser HAWC", 144: "Heavy Assault HAWC",
@@ -76,12 +77,12 @@ function describe(c) {
   if (c.cls === 237) return { name: `${RACE[tex[0]] ?? ""} ${c.max && c.max[2] < 100 ? "fence segment" : "perimeter fence"}`.trim(), cat: "buildings" };
   if (c.cls === 251) {
     const k = RIVER[tex.slice(1, 3)] ?? (tex.includes("RIVR") ? "river straight" : "river piece");
-    return { name: withEnv(k[0].toUpperCase() + k.slice(1) + (/2/.test(tex.slice(3, 4)) ? " (b)" : "")), cat: "rivers" };
+    return { name: withEnv(k[0].toUpperCase() + k.slice(1) + (/2/.test(tex.slice(3, 4)) ? " (b)" : "")), cat: "terrain", env };
   }
-  if (c.cls === 255) return { name: withEnv("Tree"), cat: "scenery" };
-  if (c.cls === 253) return { name: withEnv(/MOUNT/.test(tex) ? "Mountain" : /^MV/.test(tex) ? "Boulder" : "Rock"), cat: "scenery" };
-  if (c.cls === 252) return { name: withEnv(/COT/.test(tex) ? "Mesa corner" : /CIT/.test(tex) ? "Mesa block" : "Mesa wall"), cat: "scenery" };
-  if (c.cls === 250) return { name: "Ridge (takes the map's rock)", cat: "scenery" };
+  if (c.cls === 255) return { name: withEnv("Tree"), cat: "scenery", env };
+  if (c.cls === 253) return { name: withEnv(/MOUNT/.test(tex) ? "Mountain" : /^MV/.test(tex) ? "Boulder" : "Rock"), cat: "terrain", env };
+  if (c.cls === 252) return { name: withEnv(/COT/.test(tex) ? "Mesa corner" : /CIT/.test(tex) ? "Mesa block" : "Mesa wall"), cat: "terrain", env };
+  if (c.cls === 250) return { name: "Ridge (takes the map's rock)", cat: "terrain", env: null };
   if (c.cls === 500) return { name: "Trigger zone", cat: "triggers" };
   if (c.cls === 551) return { name: "Health crate", cat: "triggers" };
   if (c.cls === 552) return { name: "Ammo crate", cat: "triggers" };
@@ -90,7 +91,10 @@ function describe(c) {
   return { name: `Object (class ${c.cls})`, cat: "scenery" };
 }
 
-const CATEGORIES = [["all", "All"], ["vehicles", "Vehicles"], ["buildings", "Buildings"], ["scenery", "Scenery"], ["rivers", "Rivers"], ["triggers", "Items & triggers"]];
-root.GNomeNames = { describe, races, CATEGORIES, RACE };
+// Terrain: what shapes the land (ridges, mesas, rocks, mountains, river pieces); scenery: trees. `env` is the
+// environment whose palette colours (186-245) the piece's textures use: on a map of another environment those
+// colours come out wrong, so the gallery puts the map's own environment first.
+const CATEGORIES = [["all", "All"], ["vehicles", "Vehicles"], ["buildings", "Buildings"], ["terrain", "Terrain"], ["scenery", "Trees"], ["triggers", "Items & triggers"]];
+root.GNomeNames = { describe, races, CATEGORIES, RACE, ENVS };
 if (typeof module === "object" && module.exports) module.exports = root.GNomeNames;
 })(globalThis);

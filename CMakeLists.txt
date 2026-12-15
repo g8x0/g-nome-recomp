@@ -8,7 +8,7 @@ endif()
 set(PC "${CMAKE_CURRENT_SOURCE_DIR}/.tools/pcrecomp")
 file(GLOB_RECURSE LIFTED CONFIGURE_DEPENDS "generated/*.c")
 list(FILTER LIFTED EXCLUDE REGEX "/bootstrap/")
-add_executable(GNomeNative native/main.c native/graphics.c native/rw_gpu.c native/rw_gpu_live.c native/profile.c native/window.c native/probe_input.c native/gamepad.c native/mouselook.c native/online.c native/gamelist.c native/playtest.c native/profiler.c native/env.c native/texmod.c native/filetrace.c native/timertrace.c native/killfeed.c native/pilothud.c native/collide.c native/smartai.c native/fraglimit.c native/modes.c native/coop.c native/upnp.c native/crash.c native/audio.cpp native/moviemod.cpp native/widescreen.c native/freecam.c native/replay.c native/modelmod.c native/modelimport.c native/artmod.c native/mapmod.c ${LIFTED}
+add_executable(GNomeNative native/main.c native/graphics.c native/rw_gpu.c native/rw_gpu_live.c native/profile.c native/window.c native/probe_input.c native/gamepad.c native/mouselook.c native/online.c native/gamelist.c native/playtest.c native/profiler.c native/env.c native/texmod.c native/filetrace.c native/timertrace.c native/killfeed.c native/pilothud.c native/collide.c native/smartai.c native/fraglimit.c native/modes.c native/coop.c native/upnp.c native/crash.c native/audio.cpp native/moviemod.cpp native/widescreen.c native/freecam.c native/replay.c native/modelmod.c native/modelimport.c native/artmod.c native/mapmod.c native/scriptmod.c ${LIFTED}
   native/runtime.c
   ${PC}/runtime/native32/modules32.c
   "${CMAKE_CURRENT_SOURCE_DIR}/build/dplay32.c"

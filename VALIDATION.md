@@ -1,4 +1,7 @@
-# Latest validation status
+# Validation log (historical)
+
+*Development checks up to 2026-12-12, before the public betas, newest first. They describe the build of that day,
+not the current release. Current mission coverage, including 0.1.23, is in [COVERAGE.md](COVERAGE.md).*
 
 - 2026-12-12 session 6: `claude-cov-hw` + `claude-cov-hw-train` + `claude-cov-sw`: missions 1-1..4-6 and training T1-T3 all reach play, 0 fallbacks, 0 faults, alive after 45 s, on both renderers (Pre-Briefing has no playable mission). Intro-skip harness fix: `GNOME_PROBE_SPACE_AFTER` 0/1/3 gave 0/1/12 movie draws. Gates `hardware-20` (0 novel) and `original-11` pass on runtime c4406f5a. Bundle e836584488ac398becbda141 `--smoke-test` passed, 10 pages incl. manual/reference/box (`claude-bundle-smoke`).
 - 2026-12-12 session 5c: texture modding. Export `claude-texdump3` (26 textures correct); identity pack `claude-tex-ident` vs `claude-tex-base` mean diff 1.9/255; HD pack `claude-tex-hd` visible, lighting intact; gates `hardware-18/19`, `original-9/10` pass; package `claude-preview-package11` (bundle 3451a9eb7ba2ffdb3ec4a428) via Companion: 10 replaced, 16 exported, 0 fallbacks. `hardware-9` skipped the intro movie once (unexplained, not reproduced).
@@ -12,7 +15,7 @@
 
 **2026-12-12 (Claude):** hardware combat in mission 1 passes after a fix: firing used to flash the bare sky on alternate frames (between-scene presents in state 3 were not given the GPU scene). 40-frame and packaged 20-frame firing series are complete, with projectiles visible; pause pixel-identical to before. Correction: fire is held 1-4, not Space. Details: HANDOFF.md.
 
-The hardware preview now passes focused mission-1 rendering, control/fullscreen/pause, save/load, Companion settings and copied-package checks. Earlier green/stippled prototype defects recorded below are fixed. This remains a preview; campaign, combat, other vehicles/on-foot views and clean-machine validation are outstanding.
+As of 2026-12-12 (session 1): the hardware preview passes focused mission-1 rendering, control/fullscreen/pause, save/load, Companion settings and copied-package checks. Earlier green/stippled prototype defects recorded below are fixed. This remains a preview; campaign, combat, other vehicles/on-foot views and clean-machine validation are outstanding.
 
 - Copied `GNome-HardwarePreview.exe`, empty cache: all 164 hashes passed; actual bundled mission launched on RTX5070 with software polygon skip, anisotropic filtering and 4x MSAA. Evidence: `hardware-preview-package`.
 - Saved Companion choices reached the runtime: bilinear/2x MSAA in `companion-gpu-launch-v2`; anisotropic/4x MSAA in the copied package.
@@ -21,11 +24,11 @@ The hardware preview now passes focused mission-1 rendering, control/fullscreen/
 - Corrected GPU close-up screenshot: `Progress/GNome-hardware3D-experimental-1080p.png`. Separate original baseline executable and image are preserved.
 - All current tests/builds collected. Current implementation and remaining TODOs: [HANDOFF.md](HANDOFF.md).
 
-## Earlier validation record
+## Earlier validation record (before 2026-12-12)
 
-# Current validation
+### Validation as recorded then
 
-Development build; not ready for distribution or campaign play.
+At the time: a development build, not ready for distribution or campaign play.
 
 ## Native compilation and startup
 
@@ -76,7 +79,7 @@ Evidence and detailed reproduction commands are under `.local/validation` and `.
 - native/rw_gpu_live.c now renders actual RenderWare2 triangles/textures on native D3D11 under GNOME_GPU3D=1. Isolated replay203polygons223triangles12textures at2304x1080 RTX5070; live1080p mission run survived47s.
 - GNOME_GPU3D_SKIP_SOFTWARE=1 skips handled software polygon rasterization. First attempt exposed guest-stack pop bug; corrected to12bytes (return+twoargs). Fixed gpu-live-no-software-v2 survived47s; actualfilteredGPUgeometry visible.
 - NOT QUALIFIED: greenmechmaterial artifacts and heavy stippled holes in GPU-only image. Hybridshadow appearsmorecomplete becauseoriginalworldcovers gaps. Keep defaultsoftware fallback and rootbundle unchanged.
-- Retained drawing commands permit2D-onlypause/resize updates without advancing simulation. gpu-live-retained-controls47s survived fullscreen andpause state4/resume1; visualfidelity stillbroken. Evidence andexactnextsteps in HANDOFF.md and NEXT_AI_MESSAGE.md. No user-facing GPUoption/defaultrelease yet.
+- Retained drawing commands permit2D-onlypause/resize updates without advancing simulation. gpu-live-retained-controls47s survived fullscreen andpause state4/resume1; visualfidelity stillbroken. Evidence andexactnextsteps in HANDOFF.md. No user-facing GPUoption/defaultrelease yet.
 
 ### Hardware3D defect fixes supersede earlier failures
 

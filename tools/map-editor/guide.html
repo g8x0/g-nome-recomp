@@ -34,7 +34,7 @@
 <body>
 <header>
   <b>G-Nome maps</b>
-  <nav><a href="#open">Open</a><a href="#edit">Edit</a><a href="#save">Save &amp; play</a><a href="#restore">Restore</a><a href="#new">New map</a><a href="#friends">Friends</a><a href="#share">Share</a></nav>
+  <nav><a href="#open">Open</a><a href="#edit">Edit</a><a href="#alive">What objects do</a><a href="#look">Sky &amp; ground</a><a href="#save">Save &amp; play</a><a href="#restore">Restore</a><a href="#new">New map</a><a href="#friends">Friends</a><a href="#share">Share</a></nav>
   <a class="launch" href="index.html">Launch the editor</a>
 </header>
 <main>
@@ -44,7 +44,7 @@
 
   <h2 id="open">1. Open your game files <small>30 seconds</small></h2>
   <ol>
-    <li>Click <b>Launch the editor</b> above (Edge or Chrome is best).</li>
+    <li>Click <b>Launch the editor</b> above (Edge or Chrome is best), or in the G-Nome launcher click <b>Open the map editor</b> at the top of the <b>Mods</b> page.</li>
     <li>Click <b>Open game files</b> and choose the <b>GNome Data</b> folder next to <code>GNome.exe</code>. You can also drop the folder onto the page.</li>
     <li>Pick a map from the list.</li>
   </ol>
@@ -59,14 +59,31 @@
   </ul>
   <figure><img src="../../docs/screenshots/maps/editor-gallery.jpg" alt="Hell on Ice open in the editor, buildings in the gallery, one turning in a preview"><figcaption>The gallery uses the game's own models and readable names.</figcaption></figure>
 
+  <h2 id="alive">What objects do on their own</h2>
+  <p>Objects you add come alive when the map starts: the game runs them like its own. Left as they are:</p>
+  <ul>
+    <li><b>A HAWC, tank or soldier</b> in a mission joins <b>your</b> side. It guards where it stands and attacks the mission's enemies and turrets. In a network game the host's computer runs it and it fights other sides near it.</li>
+    <li><b>A rocket tower or gun turret</b> fights for its own side: it shoots at HAWCs and vehicles, not at a pilot on foot.</li>
+    <li><b>A pop-up turret</b> stays shut. In the game's missions a control building opens it.</li>
+    <li><b>A building</b> does nothing.</li>
+  </ul>
+  <p>To change that, select the unit. Under <b>What it does</b>, pick a <b>Side</b> (enemy, friendly or neutral) and <b>Orders</b>: guard here, patrol a route of waypoints you click on the map, hunt the player, or follow the player. Turrets can guard or hunt. A pop-up turret with a side or orders opens and fights. Units drive straight at where they are going, so a river or ridge in between stops them: leave a clear run or a bridge.</p>
+  <figure><img src="../../docs/screenshots/maps/editor-unit-orders.jpg" alt="An enemy HAWC selected, set to Patrol, its route of two waypoints drawn on the map"><figcaption>An enemy HAWC on patrol. The route is drawn while it is selected.</figcaption></figure>
+  <figure><img src="../../docs/screenshots/maps/game-hunter.jpg" alt="In the game, a HAWC set to Hunt the player approaches and fires"><figcaption>In the game: the hunter comes for you.</figcaption></figure>
+
+  <h2 id="look">Sky, colours and ground</h2>
+  <p><b>Look</b> in the <b>This map</b> panel changes the sky, the colours, the fog and the ground: desert, ice, green or dark, three skies each. When you change the environment, the editor offers to swap the trees, rocks and river pieces for the new environment's own, because each environment's pieces are drawn in its own colours.</p>
+  <figure><img src="../../docs/screenshots/maps/game-look-ice.jpg" alt="Mission 1-1, normally desert, with the ice look: snowy mountains and white ground"><figcaption>Mission 1-1, normally desert, with the ice look.</figcaption></figure>
+  <p>You can't paint the ground (grass here, dirt there): the game covers the whole map with one pattern for its environment. And the ground is flat: the game has no hills. Ridges, mesas and rocks from the <b>Terrain</b> button shape the land; they turn in quarter turns so river pieces line up.</p>
+
   <h2 id="save">3. Save and play <small>30 seconds</small></h2>
   <p>Press <b>Save</b> (<kbd>Ctrl S</kbd>), then <b>Play this map</b> to see where to find the map in the game. A mission that is already running moves the objects at once. History keeps your last 20 saves.</p>
   <figure><img src="../../docs/screenshots/maps/editor-play.jpg" alt="The Play this map window"><figcaption>Play this map explains the clicks in the game for this map.</figcaption></figure>
 
   <h2 id="restore">4. Get the original back <small>10 seconds</small></h2>
-  <p>Click <b>Restore original</b>. Before anything changes, the editor tells you what goes. Your version stays in History. The launcher can do the same without the editor: <b>Tools &gt; Map mods</b> restores one map, or all of them.</p>
+  <p>Click <b>Restore original</b>. Before anything changes, the editor tells you what goes. Your version stays in History. The launcher can do the same without the editor: <b>Map mods (restore the game's maps)</b>, at the top of its <b>Mods</b> page, restores one map, or all of them.</p>
   <figure><img src="../../docs/screenshots/maps/editor-restore.jpg" alt="The Restore original confirm, listing one object moved and one removed"><figcaption>You always see what you would lose first.</figcaption></figure>
-  <figure><img src="../../docs/screenshots/maps/launcher-map-mods.jpg" alt="The launcher's Map mods window"><figcaption>Tools &gt; Map mods in the launcher: tick a map on or off, Restore original, or Restore all original maps.</figcaption></figure>
+  <figure><img src="../../docs/screenshots/maps/launcher-map-mods.jpg" alt="The launcher's Map mods window"><figcaption>The launcher's Map mods window (Mods page): tick a map on or off, Restore original, or Restore all original maps.</figcaption></figure>
 
   <h2 id="new">5. Make a new multiplayer map <small>2 minutes</small></h2>
   <ol>
@@ -93,7 +110,7 @@
 
   <h2>Keys</h2>
   <table>
-    <tr><td><kbd>R</kbd> / <kbd>Q</kbd> <kbd>E</kbd></td><td>turn 90&deg; / 15&deg;</td></tr>
+    <tr><td><kbd>R</kbd> / <kbd>Q</kbd> <kbd>E</kbd></td><td>turn 90&deg; / 15&deg; (terrain pieces always 90&deg;)</td></tr>
     <tr><td><kbd>Del</kbd></td><td>remove, or bring back</td></tr>
     <tr><td><kbd>Ctrl C</kbd> <kbd>Ctrl V</kbd></td><td>copy, paste</td></tr>
     <tr><td><kbd>Ctrl Z</kbd> <kbd>Ctrl Y</kbd></td><td>undo, redo</td></tr>
@@ -101,7 +118,7 @@
     <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>, wheel, middle drag</td><td>move the camera, zoom, pan</td></tr>
     <tr><td><kbd>F</kbd> / <kbd>Tab</kbd> / <kbd>?</kbd></td><td>frame the selection / switch between Top and 3D / show every control</td></tr>
   </table>
-  <p>The full guide with answers to common questions is <code>MAPS.md</code> in the G-Nome folder (or on GitHub).</p>
+  <p>The full guide, with answers to common questions, is <a href="https://github.com/rages4calm/g-nome-recomp/blob/main/MAPS.md">MAPS.md on GitHub</a> (the launcher's <b>Tools &gt; How to make maps</b> opens it too).</p>
   <p class="end"><a class="launch" href="index.html">Launch the editor</a></p>
 </main>
 </body>

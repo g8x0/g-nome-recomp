@@ -6,7 +6,8 @@ multiplayer map of your own, play it with friends and share it in the launcher's
 You can't break the game's own maps. The editor never writes the game's files. Your changes are kept
 separately in `GNome Data\Maps`, and **Restore original** always brings a map back exactly as it shipped.
 
-**Open the editor: <https://carl-prewitt.com/gnome-map-editor/>** (Edge or Chrome; nothing to install).
+**Open the editor:** in the launcher, click **Open the map editor** at the top of the **Mods** page, or go to
+<https://carl-prewitt.com/gnome-map-editor/> (Edge or Chrome; nothing to install).
 The page only hosts the tool: it reads the maps from your own G-Nome folder on your PC, and nothing is
 uploaded. A short illustrated tutorial is at <https://carl-prewitt.com/gnome-map-editor/guide.html>.
 To use it offline, open `tools/map-editor/index.html` from this repository instead.
@@ -15,6 +16,9 @@ To use it offline, open `tools/map-editor/index.html` from this repository inste
 
 - [1. Open the editor](#1-open-the-editor)
 - [2. Change a map](#2-change-a-map)
+- [What objects do on their own](#what-objects-do-on-their-own)
+- [Sides and orders](#sides-and-orders)
+- [Sky, colours and ground](#sky-colours-and-ground)
 - [3. Save and play](#3-save-and-play)
 - [4. Restore the original](#4-restore-the-original)
 - [5. Make a new multiplayer map](#5-make-a-new-multiplayer-map)
@@ -28,8 +32,9 @@ There is also a short illustrated tutorial next to the editor:
 
 ## 1. Open the editor
 
-1. Open `tools/map-editor/index.html` in **Edge or Chrome**. It is a plain web page: it opens straight from
-   the folder, needs no install and no internet, and contains no game data.
+1. In the launcher, click **Open the map editor** at the top of the **Mods** page. It opens the editor in your
+   web browser (**Edge or Chrome**). It is a plain web page: nothing to install, and it contains no game data.
+   Offline, open `tools/map-editor/index.html` from this repository instead.
 2. Click **Open game files** and choose the **GNome Data** folder next to `GNome.exe`. You can also drop the
    folder onto the page. Your files are read in the page and are never uploaded.
 3. Pick a map in the list. It is grouped into Campaign, Multiplayer and Your new maps.
@@ -44,11 +49,14 @@ and otherwise download the file for you to put in place.
 ## 2. Change a map
 
 - **Move:** click an object and drag it. **Snap** in the top bar sets the grid.
-- **Turn:** press `R`, which turns it 90 degrees, or `Q` and `E`, which turn it 15 degrees.
+- **Turn:** press `R`, which turns it 90 degrees, or `Q` and `E`, which turn it 15 degrees. Ridges, river
+  pieces and mesas always turn in quarter turns, so the pieces line up and join.
 - **Remove:** press `Del`. Press it again to bring the object back.
 - **Add:** drag a picture from **Add objects** onto the map, or click the picture and then click the map.
-  Hover over a picture to see the object turn. Use the buttons (Vehicles, Buildings, Scenery, Rivers, Items &
-  triggers) or the search box to find one, for example "tree", "bridge", "turret" or "Union".
+  Hover over a picture to see the object turn. Use the buttons (Vehicles, Buildings, Terrain, Trees, Items &
+  triggers) or the search box to find one, for example "tree", "bridge", "turret" or "Union". **Terrain** holds
+  what shapes the land: ridges, mesas, rocks, mountains and river pieces. Pieces made for another environment
+  (a desert rock on an ice map) are shown faded at the end: their colours come out wrong on this map.
 - **Several at once:** hold `Shift` or `Ctrl` and click to select more objects, or `Shift`+drag on empty
   ground to draw a box around them. Drag one of them and they all move together. `Ctrl+C` copies the
   selection and `Ctrl+V` pastes it where the mouse is.
@@ -62,6 +70,74 @@ it. Click **3D** (or press `Tab`) to look at the map in perspective.
 
 On multiplayer maps, the yellow **start** markers are where players begin. You can move them, but you can't
 remove them.
+
+## What objects do on their own
+
+An object you add is not just a picture: the game gives it the same brain it gives the mission's own units.
+This is what each kind did in mission 1-1 and on Hell on Ice when left as it is:
+
+| You add | In a campaign mission | In a network game |
+|---|---|---|
+| A HAWC, tank or soldier | It joins **your** side. It guards where it stands and attacks the mission's enemies and turrets it can see. It doesn't follow you, and the mission's goals don't count it. | It belongs to no player. The host's computer runs it, and it attacks units of other sides near it, turrets included. |
+| A rocket tower or gun turret | It fights for its own side: it attacks HAWCs and vehicles of other sides, your added HAWCs too. It ignores a pilot on foot. | The same. Which players it treats as enemies depends on the side the game gave each player. |
+| A pop-up turret | It stays shut and does nothing. In the game's missions a control building opens it. | The same. |
+| A building | It does nothing. Units of other sides may attack it. | The same. |
+
+So an added HAWC in a mission is an ally, not an enemy, unless you say otherwise. That is what **Sides and
+orders** is for.
+
+## Sides and orders
+
+Select a unit, a turret or a building. The **What it does** part of the panel says what it does on its own,
+and lets you change it:
+
+- **Side:** *Enemy* fights you and your allies (in a mission it joins the mission's enemies, so the mission's
+  kill goals may count it). *Friendly* fights on your side. *Neutral* fights nobody, and nobody fights it.
+- **Orders** (HAWCs, tanks and soldiers):
+  - *Guard here*: stays near where it starts and attacks anything hostile within **Range**.
+  - *Patrol*: drives a route of waypoints, round and round, and stops to fight anything it meets on the way.
+    Click **Add waypoints**, then click the map for each stop (each one is an invisible trigger zone);
+    `Esc` or **Done adding** stops. The route is drawn while the unit is selected.
+  - *Hunt the player*: comes straight for you, wherever you are, and attacks.
+  - *Follow the player*: stays close to you.
+- Turrets can only *Guard here* or *Hunt the player* (they can't move; hunting means firing at you once you are
+  in range). Giving a pop-up turret a side or orders wakes it. Buildings have a side only.
+
+![Sides and orders: an enemy HAWC on patrol, its route drawn on the map](docs/screenshots/maps/editor-unit-orders.jpg)
+
+![In the game: the hunting HAWC comes for the player and fires](docs/screenshots/maps/game-hunter.jpg)
+
+In a network game the host's computer runs every unit, as the game always does. *Enemy* fights every player
+there, and *Friendly* counts as neutral, because players don't share one side. *Hunt* and *Follow* go for the
+nearest player.
+
+Units drive straight at where they are going: they don't find a way round. A river or a ridge in between
+stops them (on Hell on Ice a hunter paced the river bank opposite its target). Leave a clear run, or a bridge in
+line.
+
+## Sky, colours and ground
+
+**This map** in the right-hand panel has **Look**: the sky picture, the colours, the fog and the ground. There
+are four environments (desert, ice, green and dark), each with three skies. It works for the game's missions,
+for multiplayer maps and for new maps.
+
+![The same mission with the ice look](docs/screenshots/maps/game-look-ice.jpg)
+
+Each environment's trees, rocks, mesas and river pieces are drawn in that environment's own colours. When you
+change the look to another environment, the editor offers to swap them for the new environment's twins (same
+kind, about the same size). Dark maps have no trees of their own, so trees stay as they are. `Ctrl+Z` undoes
+the swap.
+
+![Changing the look offers to swap the scenery](docs/screenshots/maps/editor-look.jpg)
+
+What you can't change:
+
+- **Painting the ground** (grass here, dirt there). The game has no ground map. It covers the whole play
+  area with one pattern of four tiles for the environment, so there is nothing to paint. Tiles from another
+  environment come out in the wrong colours. To shape the land, place terrain pieces: rivers, rocks, ridges and
+  mesas.
+- **Hills and valleys.** The ground is flat everywhere: the game has no heights. Ridges, mesas and mountains
+  are objects standing on the flat ground.
 
 ## 3. Save and play
 
@@ -87,13 +163,13 @@ get it back.
 
 ![Restore original lists what goes before anything changes](docs/screenshots/maps/editor-restore.jpg)
 
-The launcher can do the same without the editor: **Tools > Map mods**. That window lists every map you
-changed and every new map you made.
+The launcher can do the same without the editor: click **Map mods (restore the game's maps)** at the top of the
+**Mods** page. That window lists every map you changed and every new map you made.
 
 - **Restore original** puts back the selected map.
 - **Restore all original maps** puts back every changed map at once.
 - Untick a map to turn it off without losing it.
-- **Mods > Map mods** turns every map change off at once.
+- The **Map mods** setting (the tick box further down the Mods page) turns every map change off at once.
 
 ![The launcher's Map mods window](docs/screenshots/maps/launcher-map-mods.jpg)
 
@@ -118,14 +194,16 @@ A new map sits next to the game's own maps on the network setup screen. The game
 
 The map is saved as a folder, `GNome Data\Maps\<name>\`, which holds:
 
-- `map.json`: the name, description, author, base map, play area and version;
+- `map.json`: the name, description, author, base map, play area, version, and the look and units' orders
+  if you set them;
 - `map.table`: the objects;
 - `thumbnail.png`: a picture of the map.
 
 ![Editing a new map: a few objects selected, the This map panel on the right](docs/screenshots/maps/editor-new-map-editing.jpg)
 
 There is room for 3 new deathmatch maps and 4 new team maps at a time, because the setup screen has room for 8
-rows. The ground and sky always come from the map you started from.
+rows. The ground and sky come from the map you started from, unless you pick another **Look**. A new map
+keeps its look and the units' sides and orders in `map.json`, so everyone who has the map plays it the same.
 
 ## 6. Play it with friends
 
@@ -170,7 +248,7 @@ When you change a shared map, save it and share it again. Each save of a new map
 | `Shift` + drag on empty ground | select everything in a box |
 | drag from the gallery | place a new object |
 | `R` / `Shift+R` | turn 90 degrees |
-| `Q` / `E` | turn 15 degrees |
+| `Q` / `E` | turn 15 degrees (terrain pieces: 90 degrees) |
 | `Del` | remove, or bring back |
 | `Ctrl+C` / `Ctrl+V` | copy / paste at the mouse |
 | `Ctrl+Z` / `Ctrl+Y` | undo / redo |
@@ -183,7 +261,7 @@ When you change a shared map, save it and share it again. Each save of a new map
 | `Shift` | move three times faster |
 | `F` | frame the selection |
 | `Tab` | switch between Top and 3D |
-| `Esc` | deselect, stop placing |
+| `Esc` | deselect, stop placing or adding waypoints |
 | `?` | show every control |
 
 ## Troubleshooting and questions
@@ -194,8 +272,8 @@ yet, start the game once from the launcher first. The editor reads the game file
 **I saved, but the game plays the old map.** Check these in order:
 
 - Did you start the map again? Objects you added appear the next time it starts.
-- Is **Mods > Map mods** on in the launcher?
-- Is the map ticked in **Tools > Map mods**?
+- Is the **Map mods** setting on, on the launcher's Mods page?
+- Is the map ticked in the **Map mods (restore the game's maps)** window (the button at the top of the Mods page)?
 
 The game's log (Tools > Open the logs folder) says which file it used, for example
 `[maps] table 9378 loaded from ...`, or why it ignored one.
@@ -204,8 +282,15 @@ The game's log (Tools > Open the logs folder) says which file it used, for examp
 have them install it from the Mod browser. Saving a new map changes its version, so share it again after you
 change it.
 
-**Can I change the ground or the sky?** Not yet. A new map uses the ground, sky and rules of the map it starts
-from. You choose those with **Start from**.
+**Can I change the ground or the sky?** Yes: **Look** in the **This map** panel (see
+[Sky, colours and ground](#sky-colours-and-ground)). You can't paint the ground or make hills: the game has
+one ground pattern per environment and no heights.
+
+**I added an enemy HAWC but it helps me.** Added units join your side in a mission. Select it and set
+**Side** to *Enemy* (see [Sides and orders](#sides-and-orders)).
+
+**My pop-up turret does nothing.** Pop-up turrets wait for a control building to wake them. Give it a side or
+orders and it opens.
 
 **Can I make a new single-player mission?** No. Missions are scripts. The editor changes the layout of an
 existing mission, and the mission's goals stay the same. If you move an object the mission waits for (a target,
@@ -216,7 +301,8 @@ editor never renumbers rows. A removed object stays as a crossed-out row, and ne
 
 **Where is everything saved?** All of it is in `GNome Data\Maps`:
 
-- `Replace\` holds your changes to the game's maps;
+- `Replace\` holds your changes to the game's maps (a `.json` file next to a `.table` holds its look and the
+  units' sides and orders);
 - `<name>\` holds a new map;
 - `Backups\` holds History.
 

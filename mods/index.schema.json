@@ -17,8 +17,8 @@
           "id": { "type": "string", "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$", "description": "Unique and permanent: the folder it installs into and how updates are matched." },
           "name": { "type": "string" },
           "kind": {
-            "enum": ["textures", "models", "art", "movies", "pack", "missions", "maps"],
-            "description": "textures -> Textures\\Replace\\<id>, models -> Models\\Replace\\<id>, art -> Art\\Replace\\<id>, movies -> Movies (files at the zip's top level, named DREAM.mp4 etc.), pack -> laid out like GNome Data (Textures\\Replace\\..., Models\\Replace\\..., Art\\Replace\\..., Movies\\...), missions -> Missions\\<id> and maps -> Maps\\<id> (installed, but this G-Nome does not load them yet). One folder wrapping the whole zip is dropped."
+            "enum": ["textures", "models", "model-mods", "art", "movies", "pack", "missions", "maps", "scripts"],
+            "description": "textures -> Textures\\Replace\\<id>, models -> Models\\Replace\\<id>, art -> Art\\Replace\\<id>, movies -> Movies (files at the zip's top level, named DREAM.mp4 etc.), pack -> laid out like GNome Data (Textures\\Replace\\..., Models\\Replace\\..., Art\\Replace\\..., Movies\\...), model-mods -> Models\\Mods\\<id> (glTF model mods), maps -> Maps\\<id> (a new map folder from the map editor's Share, or map edits), scripts -> Mods\\<id>\\Scripts (the zip holds <script id>.gns files, with or without a Scripts folder), missions -> Missions\\<id> (installed, but this G-Nome does not load them yet). One folder wrapping the whole zip is dropped."
           },
           "version": { "type": "string", "description": "Any text; a different version (or a different sha256) shows as an update." },
           "author": { "type": "string" },

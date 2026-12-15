@@ -36,11 +36,13 @@
    TimersPause (RTLIB32 0x10021E7B, builtin 0x8D; the same call the PAUSE screen makes). Each object's
    last-update time keeps moving (its caller sets it), so nothing jumps on release. In a network game
    nothing stops: only this copy's camera moves. Mouse looks, W/A/S/D move, Q/E down/up, Shift x4, Ctrl x1/4,
-   Z/X zoom, F5 saves a PNG (see below), F7 or Esc leaves.
+   Z/X zoom, F5 saves a PNG (see below), F7 or Esc leaves. The camera stays above the ground and slides
+   along ridges and buildings instead of flying into them.
 
    Spectator (F8, network games): the same camera, plus following players: Space the next player's unit,
    Backspace back to the free camera, Tab hides/shows the big scoreboard (killfeed.c's table, read twice a
-   second through gnome_spectate_board). Following orbits with the mouse, W/S closer/further. The player's
+   second through gnome_spectate_board). Following orbits with the mouse, W/S closer/further; walls pull
+   the camera in, and a unit backed against one is watched from above ("keeping the camera out"). The player's
    own unit stays where it is (it gets no input while watching); nothing is sent that a player would not send.
 
    While either mode is on, the game gets no keyboard or mouse (DispatchMessageA and GetKeyState /
@@ -52,7 +54,7 @@
    test runs use <user data>\Screenshots). Hardware 3D: the GPU's back buffer at the window's size through
    gpu3d_shot (a BMP, converted to PNG by WIC on a worker thread, the black 4:3 bars trimmed). Original
    renderer: the 640x480 picture.
-   Without the overlay in both. GNOME_TRACE_FREECAM=1 logs poses and the follow list. */
+   Without the overlay in both. GNOME_TRACE_FREECAM=1 logs poses, the follow list and walls; =2 every follow frame. */
 #define COBJMACROS
 #include <windows.h>
 #include <wincodec.h>
@@ -78,6 +80,7 @@ const char *gnome_spectate_board(void);
 int gnome_spectate_name(int32_t id, char *out, size_t n);
 void gpu3d_shot(const char *path);
 int gpu3d_shot_pending(void);
+const char *gnome_test_env(const char *name);   /* crash.c: test switches, automated test runs only */
 
 #define RT() MEM32(0x10054788u)
 #define G(n) MEM32(RT() + 0x3E2Fu + 4u * (uint32_t)(n))
@@ -98,10 +101,20 @@ static volatile LONG mdx, mdy;
 static DWORD last_ms;
 static int follow;                     /* 0 free, else following follow_owner's unit */
 static int32_t follow_owner; static float orbit_yaw, orbit_pitch = -0.30f, follow_dist = 1.6f;
+static float follow_part = 1;          /* how much of follow_dist the eye has: walls pull it in (clear_part) */
+static int last_hit = -1;
 static HWND view_hwnd;
+/* GNOME_TEST_SPECTATE=yaw,pitch,dist (hidden test desktop only): F8 works in single player, and Space follows
+   the unit nearest the player's (the player's own is the view object, never drawn) at that orbit (degrees,
+   units); each further Space turns the orbit 45 degrees. */
+static int test_on = -1; static float test_yaw, test_pitch = -17, test_dist = 1.6f; static uint32_t test_unit;
+static int test_spec(void) {
+    if (test_on < 0) { const char *e = gnome_test_env("GNOME_TEST_SPECTATE"); test_on = e && *e; if (test_on) sscanf(e, "%f,%f,%f", &test_yaw, &test_pitch, &test_dist); }
+    return test_on;
+}
 
 int gnome_freecam_enabled(void) {
-    if (enabled < 0) { const char *e = getenv("GNOME_FREECAM"); enabled = !(e && *e == '0'); trace = getenv("GNOME_TRACE_FREECAM") && atoi(getenv("GNOME_TRACE_FREECAM")); }
+    if (enabled < 0) { const char *e = getenv("GNOME_FREECAM"); enabled = !(e && *e == '0'); const char *t = getenv("GNOME_TRACE_FREECAM"); trace = t ? atoi(t) : 0; }
     return enabled;
 }
 int gnome_freecam_active(void) { return mode != 0; }
@@ -133,14 +146,15 @@ static uint32_t list_ids(uint32_t *count) {
     uint32_t list = G(1816), arr = list && list < 0x10000u ? MEM32(0x1014026Cu + 4u * list) : 0, len = arr ? MEM32(arr) : 0;
     *count = len < 1000u ? len : 0; return arr;
 }
+static uint32_t unit_id;                /* the id of the unit player_unit found last */
 static uint32_t player_unit(int32_t owner) {
     uint32_t n, arr = list_ids(&n), best = 0;
     if (owner <= 0) return 0;
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t o = object(MEM32(arr + 4u + 4u * i)); if (!o) continue;
+        uint32_t id = MEM32(arr + 4u + 4u * i), o = object(id); if (!o) continue;
         if (prop(o, 77) != owner) continue;
         int32_t cls = prop(o, 0); if (cls < 0 || cls >= 300) continue;
-        if (!best || cls >= 100) best = o;
+        if (!best || cls >= 100) { best = o; unit_id = id; }
     }
     return best;
 }
@@ -182,6 +196,122 @@ static void pose_from_camera(uint32_t cam) {
 }
 static int key(int vk) { return gnome_key_physical(vk); }
 
+/* ---- keeping the camera out of the ground and out of ridges, buildings and rocks ----
+   The ground is the plane y = 0; everything that stands on it and that units cannot walk through has a solid
+   hotspot (the AllocHotspots table, 0x44-byte records at MEM32(0x10137BF8), count MEM32(0x10137BFC); see
+   collide.c and battlefield.md): +0 radius in script units (circles), +4 / +0xC x / z, +0x10 height (0 = any),
+   +0x14 flags (1 enabled), +0x18 type (0x10 circle, 8 stay-inside, else a footprint polygon whose world-space
+   vertices, 12 bytes each, are at +0x2C, count +0x34), +0x20 owner object id, +0x24 kind. A ridge piece
+   (class 250) has a footprint the size of the piece up to its full height (2.4 to 10.7 units), and some add
+   smaller, lower footprints for their foothills; trees and rocks are circles. So "inside a solid hotspot's
+   prism, below its height" is inside (or within a hair of) the scenery, the same test units collide with.
+   Each frame the camera gathers the solid hotspots near the line from what it looks at to where it wants to
+   be, then walks that line: the first spot within MARGIN of one (or of the ground) ends it. The follow camera
+   moves in to that spot at once and back out smoothly (no frame inside a hill, no pumping along a wall); the
+   free camera slides along walls and stays above the ground. */
+#define CAM_FLOOR 0.30f                 /* lowest eye height: below ~0.2 the ground tiles nearest the camera drop out (near plane) */
+#define MARGIN 0.30f                    /* eye to wall */
+typedef struct { float x0, x1, z0, z1, top, cx, cz, r, m; uint32_t v, n, hs; } solid_t;
+static solid_t near_s[96]; static int near_n;
+static int solid_kind(uint32_t e, uint32_t self) {         /* as collide.c solid(), plus circles */
+    uint32_t type = MEM32(e + 0x18u), kind = MEM32(e + 0x24u), owner = MEM32(e + 0x20u), o;
+    if (!(MEM32(e + 0x14u) & 1u) || type == 8u || (owner && owner == self)) return 0;
+    if (type != 0x10u && (!MEM32(e + 0x2Cu) || !MEM32(e + 0x34u) || MEM32(e + 0x34u) > 256u)) return 0;
+    if ((o = object(owner)) != 0) {
+        int32_t cls = prop(o, 0);
+        if (cls >= 500 || (cls < 240 && prop(o, 133))) return 0;     /* triggers, wrecks */
+        if (kind == 11) return prop(o, 42) == 1;
+    }
+    switch (kind) { case 1: case 2: case 4: case 5: case 6: case 7: case 9: case 10: case 13: case 14: case 16: return 1; }
+    return 0;
+}
+/* the solid hotspots whose box comes within MARGIN of the box x0..x1, z0..z1 */
+static void gather(float x0, float x1, float z0, float z1, uint32_t self) {
+    uint32_t base = MEM32(0x10137BF8u), n = MEM32(0x10137BFCu);
+    near_n = 0;
+    if (!base || n > 4096u) return;
+    x0 -= MARGIN; x1 += MARGIN; z0 -= MARGIN; z1 += MARGIN;
+    for (uint32_t i = 0; i < n && near_n < (int)(sizeof near_s / sizeof *near_s); i++) {
+        uint32_t e = base + 0x44u * i;
+        if (!solid_kind(e, self)) continue;
+        solid_t s; memset(&s, 0, sizeof s); s.m = MARGIN; s.hs = i + 1;
+        float h = *fv(e + 0x10u); s.top = h > 0 ? h : 1e9f;
+        if (MEM32(e + 0x18u) == 0x10u) {
+            s.cx = *fv(e + 4u); s.cz = *fv(e + 0xCu); s.r = (float)(int32_t)MEM32(e) / 100.0f;
+            if (s.r <= 0 || s.r > 50) continue;
+            s.x0 = s.cx - s.r; s.x1 = s.cx + s.r; s.z0 = s.cz - s.r; s.z1 = s.cz + s.r;
+        } else {
+            s.v = MEM32(e + 0x2Cu); s.n = MEM32(e + 0x34u); s.x0 = s.z0 = 1e9f; s.x1 = s.z1 = -1e9f;
+            for (uint32_t k = 0; k < s.n; k++) { float *q = fv(s.v + 12u * k); if (q[0] < s.x0) s.x0 = q[0]; if (q[0] > s.x1) s.x1 = q[0]; if (q[2] < s.z0) s.z0 = q[2]; if (q[2] > s.z1) s.z1 = q[2]; }
+        }
+        if (s.x1 < x0 || s.x0 > x1 || s.z1 < z0 || s.z0 > z1) continue;
+        near_s[near_n++] = s;
+    }
+}
+/* squared distance from (x, z) to segment a-b */
+static float seg2(float x, float z, const float *a, const float *b) {
+    float dx = b[0] - a[0], dz = b[2] - a[2], l = dx * dx + dz * dz, t = l > 1e-9f ? ((x - a[0]) * dx + (z - a[2]) * dz) / l : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t; dx = a[0] + t * dx - x; dz = a[2] + t * dz - z; return dx * dx + dz * dz;
+}
+/* within MARGIN of solid s at p? (the game's own inside test is even-odd in x/z, FUN_1001d780) */
+static int hits(const solid_t *s, const float p[3], float m) {
+    if (p[1] - m > s->top || p[0] < s->x0 - m || p[0] > s->x1 + m || p[2] < s->z0 - m || p[2] > s->z1 + m) return 0;
+    if (!s->v) { float dx = p[0] - s->cx, dz = p[2] - s->cz, r = s->r + m; return dx * dx + dz * dz < r * r; }
+    int in = 0;
+    for (uint32_t i = 0, j = s->n - 1; i < s->n; j = i++) {
+        const float *a = fv(s->v + 12u * i), *b = fv(s->v + 12u * j);
+        if ((a[2] > p[2]) != (b[2] > p[2]) && p[0] < (b[0] - a[0]) * (p[2] - a[2]) / (b[2] - a[2]) + a[0]) in = !in;
+        if (m > 0 && seg2(p[0], p[2], a, b) < m * m) return 1;
+    }
+    return in;
+}
+/* the distance from (x, z) to solid s outside it */
+static float gap(const solid_t *s, const float p[3]) {
+    if (!s->v) return sqrtf((p[0] - s->cx) * (p[0] - s->cx) + (p[2] - s->cz) * (p[2] - s->cz)) - s->r;
+    float best = 1e9f;
+    for (uint32_t i = 0, j = s->n - 1; i < s->n; j = i++) { float g = seg2(p[0], p[2], fv(s->v + 12u * i), fv(s->v + 12u * j)); if (g < best) best = g; }
+    return sqrtf(best);
+}
+static int blocked_at(const float p[3]) {
+    for (int i = 0; i < near_n; i++) if (near_s[i].m >= 0 && hits(&near_s[i], p, near_s[i].m)) return (int)near_s[i].hs;
+    return 0;
+}
+/* How far the eye can go from `from` towards `to` (0..1 of the way) before it comes within MARGIN of a wall.
+   A wall the start is already inside (a unit on a foothill) does not count; one it is near keeps the eye `keep`
+   times as far from it as the start is (a unit beside a ridge: half; the free camera: never closer, so pushing
+   into a wall does not creep through it). *hit = the hotspot (1-based), 0 when clear. */
+static float clear_part(const float from[3], const float to[3], uint32_t self, float keep, int *hit) {
+    gather(fminf(from[0], to[0]), fmaxf(from[0], to[0]), fminf(from[2], to[2]), fmaxf(from[2], to[2]), self);
+    for (int i = 0; i < near_n; i++)
+        if (hits(&near_s[i], from, MARGIN)) near_s[i].m = hits(&near_s[i], from, 0) ? -1 : keep * gap(&near_s[i], from);
+    float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]}, len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    int steps = (int)(len / 0.1f) + 1; if (steps > 600) steps = 600;
+    *hit = 0;
+    for (int k = 1; k <= steps; k++) {
+        float t = (float)k / steps, p[3] = {from[0] + d[0] * t, from[1] + d[1] * t, from[2] + d[2] * t};
+        if (!(*hit = blocked_at(p))) continue;
+        float lo = (float)(k - 1) / steps, hi = t;                   /* the edge itself, so the eye moves smoothly */
+        for (int b = 0; b < 6; b++) { float mid = (lo + hi) / 2, q[3] = {from[0] + d[0] * mid, from[1] + d[1] * mid, from[2] + d[2] * mid}; if (blocked_at(q)) hi = mid; else lo = mid; }
+        return lo;
+    }
+    return 1;
+}
+
+/* Where the follow camera wants its eye (want) at this orbit, and how much of the way there is clear. Below the
+   ground it slides along it at the same distance, looking up at the unit. */
+#define NEAR 1.5f                       /* room the follow camera wants behind the unit before it cranes up */
+#define CRANE_MAX 1.55f                 /* steepest look down: 89 degrees */
+static float crane;                     /* extra downward tilt over a unit backed against a wall (radians) */
+static float orbit_eye(const float look[3], float y, float p, float dist, uint32_t self, float want[3], int *hit) {
+    float cp = cosf(p);
+    want[0] = look[0] - sinf(y) * cp * dist; want[1] = look[1] - sinf(p) * dist; want[2] = look[2] - cosf(y) * cp * dist;
+    if (want[1] < CAM_FLOOR) {
+        float dy = look[1] - CAM_FLOOR, flat = sqrtf(fmaxf(dist * dist - dy * dy, 0));
+        want[0] = look[0] - sinf(y) * flat; want[1] = CAM_FLOOR; want[2] = look[2] - cosf(y) * flat;
+    }
+    return clear_part(look, want, self, 0.5f, hit);
+}
+
 /* gnome_view_camera: 0x10106198's call sites (tools/patch_lift.py). */
 void gnome_view_camera(void) {
     sub_10106198();
@@ -198,7 +328,7 @@ void gnome_view_camera(void) {
     if (zoom < 0.5f) zoom = 0.5f; if (zoom > 6) zoom = 6;
     float speed = 2.5f * (key(VK_SHIFT) ? 4.0f : 1.0f) * (key(VK_CONTROL) ? 0.25f : 1.0f);
     float at[3], left[3], up[3], eye[3];
-    uint32_t target = follow ? player_unit(follow_owner) : 0;
+    uint32_t target = follow ? (follow_owner == -7 ? object(unit_id = test_unit) : player_unit(follow_owner)) : 0, follow_id = unit_id;
     if (follow && !target) { follow = 0; fprintf(stderr, "[freecam] player %d has no unit now: free camera\n", follow_owner); fflush(stderr); }
     if (target) {
         orbit_yaw += dyaw; orbit_pitch += dpitch;
@@ -207,10 +337,32 @@ void gnome_view_camera(void) {
         if (follow_dist < 0.6f) follow_dist = 0.6f; if (follow_dist > 40) follow_dist = 40;
         float fx = *fv(target + 0x30), fz = *fv(target + 0x38), l = sqrtf(fx * fx + fz * fz);
         float heading = l > 1e-4f ? atan2f(fx, fz) : 0;
-        yaw = heading + orbit_yaw; pitch = orbit_pitch;
+        float look[3] = {*fv(target + 0x0C), *fv(target + 0x10) + 0.35f, *fv(target + 0x14)}, want[3];
+        if (look[1] < CAM_FLOOR + 0.1f) look[1] = CAM_FLOOR + 0.1f;
+        yaw = heading + orbit_yaw;
+        /* Backed against a wall (less than NEAR of room behind the unit), the camera cranes up over the unit
+           instead of ending inside it: the least extra downward tilt that gives NEAR of room, eased (0.15 s). */
+        int hit; float part = orbit_eye(look, yaw, orbit_pitch, follow_dist, follow_id, want, &hit), crane_want = 0;
+        if (part * follow_dist < NEAR && follow_dist > NEAR)
+            for (float p = orbit_pitch - 0.15f; ; p -= 0.15f) {          /* down to almost straight above it */
+                float w2[3]; int h2; if (p < -CRANE_MAX) p = -CRANE_MAX;
+                crane_want = orbit_pitch - p;
+                if (orbit_eye(look, yaw, p, follow_dist, follow_id, w2, &h2) * follow_dist >= NEAR || p <= -CRANE_MAX) break;
+            }
+        crane += (crane_want - crane) * (1.0f - expf(-dt / 0.15f));
+        pitch = orbit_pitch - crane; if (pitch < -CRANE_MAX) pitch = -CRANE_MAX;
+        /* walls on the line actually used: in at once, out smoothly (0.3 s), never a frame inside a hill */
+        part = orbit_eye(look, yaw, pitch, follow_dist, follow_id, want, &hit);
+        if (part < follow_part) follow_part = part;
+        else follow_part += (part - follow_part) * (1.0f - expf(-dt / 0.3f));
+        if (follow_part > 1) follow_part = 1;
+        for (int i = 0; i < 3; i++) pos[i] = look[i] + (want[i] - look[i]) * follow_part;
+        if (trace > 1) { fprintf(stderr, "[freecam] frame dt %.3f orbit %.1f want %.2f eye %.2f crane %.1f/%.1f hit %d\n", dt, orbit_yaw * 180 / PI, part * follow_dist, follow_part * follow_dist, crane * 180 / PI, crane_want * 180 / PI, hit); }
+        if (trace && hit != last_hit) { last_hit = hit; fprintf(stderr, "[freecam] follow: %s %d, eye %.2f of %.1f units (crane %.0f deg)\n", hit ? "hotspot" : "clear", hit, part * follow_dist, follow_dist, crane_want * 180 / PI); fflush(stderr); }
+        /* look at the unit from there (on the ground the view tilts up to it) */
+        float dir[3] = {look[0] - pos[0], look[1] - pos[1], look[2] - pos[2]}, dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (dl > 0.05f) { yaw = atan2f(dir[0], dir[2]); pitch = asinf(fmaxf(-1, fminf(1, dir[1] / dl))); }
         basis(yaw, pitch, at, left, up);
-        float look[3] = {*fv(target + 0x0C), *fv(target + 0x10) + 0.35f, *fv(target + 0x14)};
-        for (int i = 0; i < 3; i++) pos[i] = look[i] - at[i] * follow_dist;
     } else {
         yaw += dyaw; pitch += dpitch;
         if (pitch > 1.5f) pitch = 1.5f; if (pitch < -1.5f) pitch = -1.5f;
@@ -219,10 +371,21 @@ void gnome_view_camera(void) {
         int f = key('W') - key('S'), s = key('D') - key('A'), v = key('E') - key('Q');
         /* LookRight is -row 0; RenderWare's left is ours with the game's handedness */
         float right[3] = {-left[0], -left[1], -left[2]};
-        for (int i = 0; i < 3; i++) pos[i] += (at[i] * f + right[i] * s) * step;
-        pos[1] += v * step;
+        float mv[3];
+        for (int i = 0; i < 3; i++) mv[i] = (at[i] * f + right[i] * s) * step;
+        mv[1] += v * step;
+        /* into a wall: keep the part of the move along it (one axis at a time), never into it */
+        if (pos[1] < CAM_FLOOR) pos[1] = CAM_FLOOR;
+        for (int a = 0; a < 3; a++) {
+            if (mv[a] == 0) continue;
+            float to[3] = {pos[0], pos[1], pos[2]}; to[a] += mv[a];
+            if (to[1] < CAM_FLOOR) to[1] = CAM_FLOOR;
+            int hit; float part = clear_part(pos, to, 0, 1.0f, &hit);
+            for (int i = 0; i < 3; i++) pos[i] += (to[i] - pos[i]) * part;
+        }
+        follow_part = 1; crane = 0;
     }
-    if (pos[1] < 0.03f) pos[1] = 0.03f;                      /* the ground is the plane y = 0 */
+    if (pos[1] < CAM_FLOOR) pos[1] = CAM_FLOOR;              /* the ground is the plane y = 0 */
     eye[0] = pos[0]; eye[1] = pos[1]; eye[2] = pos[2];
     float *m = fv(cam + 4);
     m[0] = left[0]; m[1] = left[1]; m[2] = left[2];
@@ -520,6 +683,19 @@ static void leave(const char *why) {
     paused_timers = 0; frozen = 0; mode = 0; follow = 0; picture_ok = 0; overlay_on = 0;
     fprintf(stderr, "[freecam] off (%s)\n", why); fflush(stderr);
 }
+/* the test follows the unit nearest the player's own (that one is the view object and is not drawn) */
+static void test_pick(void) {
+    uint32_t me = object(G(973)), n, arr = list_ids(&n); float best = 1e9f; test_unit = G(973);
+    if (!me) return;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t id = MEM32(arr + 4u + 4u * i), o = object(id); if (!o || o == me) continue;
+        int32_t cls = prop(o, 0); if (cls < 100 || cls >= 300) continue;
+        float dx = *fv(o + 0x0C) - *fv(me + 0x0C), dz = *fv(o + 0x14) - *fv(me + 0x14), d = dx * dx + dz * dz;
+        if (d < best) { best = d; test_unit = id; }
+    }
+    uint32_t o = object(test_unit);
+    fprintf(stderr, "[freecam] test follows unit %u class %d at %.2f %.2f %.2f\n", test_unit, o ? prop(o, 0) : -1, o ? *fv(o + 0x0C) : 0, o ? *fv(o + 0x10) : 0, o ? *fv(o + 0x14) : 0); fflush(stderr);
+}
 static void follow_step(int dir) {
     int32_t ids[8]; int n = players(ids);
     if (!n) { follow = 0; fprintf(stderr, "[freecam] nobody to follow\n"); fflush(stderr); return; }
@@ -544,7 +720,7 @@ void gnome_freecam_tick(void) {
         int want = photo ? 1 : 2;
         if (mode == want) { leave(photo ? "F7" : "F8"); return; }
         if (!mission) { fprintf(stderr, "[freecam] %s: not in a mission\n", photo ? "F7" : "F8"); fflush(stderr); return; }
-        if (want == 2 && !G(982)) { fprintf(stderr, "[freecam] F8: spectating is for network games\n"); fflush(stderr); return; }
+        if (want == 2 && !G(982) && !test_spec()) { fprintf(stderr, "[freecam] F8: spectating is for network games\n"); fflush(stderr); return; }
         if (!mode) need_pose = 1;
         entered_at = (LONG)GetTickCount();
         if (mode && want == 1) follow = 0;                     /* spectator -> photo keeps the camera where it is */
@@ -555,7 +731,13 @@ void gnome_freecam_tick(void) {
         static int thread; if (!thread) { thread = 1; HANDLE t = CreateThread(NULL, 0, input_thread, NULL, 0, NULL); if (t) CloseHandle(t); }
     }
     if (!mode) return;
-    if (InterlockedExchange(&req_next, 0)) follow_step(1);
+    if (InterlockedExchange(&req_next, 0)) {
+        if (test_spec() && !G(982)) {
+            if (!follow) { test_pick(); follow = 1; follow_owner = -7; orbit_yaw = test_yaw * PI / 180; orbit_pitch = test_pitch * PI / 180; follow_dist = test_dist; }
+            else orbit_yaw += PI / 4;
+            fprintf(stderr, "[freecam] test orbit yaw %.0f pitch %.0f dist %.1f\n", orbit_yaw * 180 / PI, orbit_pitch * 180 / PI, follow_dist); fflush(stderr);
+        } else follow_step(1);
+    }
     if (InterlockedExchange(&req_free, 0) && follow) { follow = 0; need_pose = 0; fprintf(stderr, "[freecam] free camera\n"); fflush(stderr); }
     if (InterlockedExchange(&req_board, 0)) board_on = !board_on;
     if (mode == 2) {

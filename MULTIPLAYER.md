@@ -14,7 +14,20 @@ Works from any connection, Starlink and phone internet included, with no port fo
 
 How it works: each game opens one encrypted connection out to G-Nome's relay (a Cloudflare Worker, source in [`relay/`](relay/)), which passes the game's DirectPlay messages between the host and the joiners who used the same code. Nothing comes in from outside, so routers and carrier-grade NAT don't matter. The relay keeps and logs nothing about players. A two-player match measured about 180 messages a minute into the relay. Cloudflare's free plan allows 100,000 requests a day and counts 20 incoming WebSocket messages as one, so that is about 9 requests a minute: roughly 185 hours of two-player games a day, shared by every game being played. Bigger games send more, since the host's traffic grows with each player (an estimate: about 60 hours a day for four players). The relay uses WebSocket hibernation, so its other daily limit, running time, is only charged while it handles a message and is not the one reached first. If the day's allowance runs out, games fail until it resets at midnight UTC; nothing is charged.
 
-**Public games (next release after 0.1.22):** a host can also turn on *Multiplayer > List my game publicly* (with an optional *Public game name* and *Public game password*). While it hosts, anyone can see it in *Tools > Browse public games* (name, map, mode, players, version, password yes/no; never an address) and press *Join*: the launcher asks the relay for the code (and the password, if set) and starts G-Nome joining it. Games from another G-Nome version are shown greyed out and can't be joined. The log shows `[online] listed on the public game list (id)`.
+**Public games (from 0.1.23; needs the relay update):** a host can also turn on *Multiplayer > List my game publicly* (with an optional *Public game name* and *Public game password*). While it hosts, anyone can see it in *Tools > Browse public games* (name, map, mode, players, version, password yes/no; never an address) and press *Join*: the launcher asks the relay for the code (and the password, if set) and starts G-Nome joining it. Games from another G-Nome version are shown greyed out and can't be joined. The log shows `[online] listed on the public game list (id)`. The list needs an update to the relay that the project owner deploys (see [`relay/README.md`](relay/README.md)); until then *Tools > Browse public games* says the list isn't switched on yet, and playing by code works as before.
+
+### Co-op campaign (from 0.1.23)
+
+Two players can play one of the 22 story missions together (tested with two; more players are untested).
+
+1. **Host:** in the launcher, *Multiplayer > Co-op campaign (when I host)*: pick the mission. Press Play, then *Network > Host*, and pick any map on the setup screen. The game you host plays the campaign mission instead.
+2. **Friends:** join as usual (by code, a public game or an address). They need nothing else: the host's choice is used. Every player needs 0.1.23 or later; an older copy would play the mission on its own.
+
+Each friend gets their own HAWC beside the host's. The host's computer decides what the enemies do and when the mission is won or lost. *Off (multiplayer maps)* hosts the normal multiplayer maps.
+
+### Watching a match
+
+In a network game, **F8** switches to the spectator camera: the match goes on for everyone else while you watch with a free camera and a big scoreboard. Space follows the next player (the mouse orbits, W/S closer and further), Backspace goes back to the free camera, Tab hides or shows the scoreboard, F5 saves a picture, and F8 or Esc goes back to your own view. It is on the launcher's *Controls* page (*Photo mode and spectator camera*). The kill-cam (*Gameplay > Kill-cam*) is single player only for now.
 
 The game's log (`GNome Data\Logs\runtime-*.log`) shows each step: `[online] hosting the online game K7Q2MX`, `player 1 joined over the internet`; on the joiner `connected to the relay`, `found the host's game`, or `no game is hosted with that code yet`.
 
@@ -71,7 +84,7 @@ Evidence from the disc and the manual, pages 16–19:
   - The host listens on port 47700 (TCP and UDP).
   - Joiners find sessions by LAN broadcast, on 127.0.0.1, at the address typed into the game, or via `PCRECOMP_DPLAY_HOST`.
   - The host relays all traffic in a star.
-  - Not supported: host migration, passwords, voice.
+  - Not supported: host migration, DirectPlay session passwords, voice. (The public game list has its own optional password, checked by the relay.)
 - Verified today in the native build with no DirectPlay installed: Network → Host, Join and Protocol all open. The provider list shows "Internet TCP/IP Connection For DirectPlay" (ours) and "MPath MPlayer" (dead).
 - **Not verified yet:** an actual hosted game with a second player.
 
@@ -146,7 +159,7 @@ Tools for this: `tools/net_duo.py`, plus `tools/script_probe.py` (each copy is m
 - **Companion Multiplayer page.** "Join a game at" (an address or several, sets `PCRECOMP_DPLAY_HOST`), "Network port" (`PCRECOMP_DPLAY_PORT`, default 47700), and "Open the port on my router when hosting" (`GNOME_UPNP`, off by default).
 - **Upstream.** `upstream/pcrecomp-dplay32-enum-address-types.patch` is the lobby `EnumAddressTypes` fix for pcrecomp's `dplay32`. It was merged upstream as pcrecomp `0209135` ([sp00nznet/pcrecomp#272](https://github.com/sp00nznet/pcrecomp/pull/272), 2026-12-13). G-Nome still pins pcrecomp `e3a44f0`, so the copy in `native/main.c` stays until the pin moves past `0209135`; then it and this patch file can go.
 
-Still needs people: deathmatch damage, kills and the score screen between humans; a router with UPnP on. (Two PCs over Tailscale between two homes: done 2026-12-13, below.) Invite codes (stage 4) need a Cloudflare account and are not started.
+Still needs people: deathmatch damage, kills and the score screen between humans; a router with UPnP on. (Two PCs over Tailscale between two homes: done 2026-12-13, below.) Invite codes (stage 4) were built two days later as online play through a relay (below).
 
 ## Online play through a relay (2026-12-14)
 
@@ -247,6 +260,8 @@ If remote mechs jump or stutter in real games, smoothing them out between messag
 - It stays a fallback if D proves too much work.
 
 ## Recommendation
+
+*The plan as written on 2026-12-12. Since then stages 1 to 5 have been done in another form: MPath MPlayer is hidden, UPnP and the launcher's Multiplayer page exist, invite codes became online play through a relay (2026-12-14), and the public game list came in 0.1.23.*
 
 Do it in stages. Each stage is useful by itself and costs nothing:
 

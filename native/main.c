@@ -58,6 +58,7 @@ static void service(void) {
     {extern void gnome_window_service(void);gnome_window_service();}
     {extern void gnome_timertrace_tick(void);gnome_timertrace_tick();{extern void gnome_texttrace_tick(void);gnome_texttrace_tick();}}   /* timertrace.c: GNOME_TRACE_TIMERS=1 */
     {extern void gnome_test_kill_tick(void);gnome_test_kill_tick();}     /* timertrace.c: GNOME_TEST_KILL=seconds (tests) */
+    {extern void gnome_freecam_tick(void);gnome_freecam_tick();}         /* freecam.c: photo mode (F7), spectator (F8) */
     menu_ambience();
     {extern void gnome_collide_tick(void);gnome_collide_tick();}   /* collide.c: frees units stuck in walls */
     {extern void gnome_mapmod_tick(void);gnome_mapmod_tick();}     /* mapmod.c: map mods saved while a mission runs */

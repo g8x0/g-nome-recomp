@@ -1,8 +1,13 @@
-# Native G-Nome progress screenshot
+# Native G-Nome progress screenshots
+
+*Historical: screenshots from the first week of the recompilation (2026-12-07 to 2026-12-12), each described as it
+was when taken. Hardware 3D, texture packs and the rest have shipped since; see the [README](../README.md).*
+
+## Native gameplay (2026-12-07)
 
 GNome-native-gameplay-1080p.png is a lossless PNG of the native Direct3D11 backbuffer, captured at1920x1080 on an NVIDIA RTX5070. Actual statically recompiled game, original mission1 with a close-up mech, cockpit/HUD intact, original4:3aspect preserved with side bars.
 
-The current renderer scales the original scene raster. This demonstrates native runtime/presentation progress; high-resolution3Dgeometry and replacement textures are not implemented. No AI image editing, external sharpening, resizing or added overlays.
+At the time the renderer scaled the original scene raster. This demonstrated native runtime/presentation progress; high-resolution 3D geometry and replacement textures were not implemented yet (both ship now). No AI image editing, external sharpening, resizing or added overlays.
 
 Source evidence: .local/validation/native-showcase-close/runtime.log and GNome-native-gameplay-1080p.bmp. Captured2026-12-07 using toolkit PRESENT_SHOT/PRESENT_SHOT_AT on a private test desktop.
 
@@ -18,6 +23,6 @@ GNome-hardware3D-enhanced-1080p.png: rebuilt preview package, perspective-correc
 
 GNome-hardware3D-combat-1080p.png: actual 1920x1080 D3D11 backbuffer from the rebuilt single-file preview (`.local/validation/claude-preview-package/shot-05.bmp`), mission 1 with a red weapon-1 projectile in flight toward the walker, 16x anisotropic, 4x MSAA, software polygons skipped. Taken after the firing-flicker fix. No editing or resizing.
 
-## Experimental hardware3D screenshot
+## Experimental hardware3D screenshot (2026-12-12)
 
-GNome-hardware3D-experimental-1080p.png is actual native1920x1080 D3D11backbuffer from gpu-live-texture-frames: GPU-rasterized original world triangles,16xanisotropic textures,4xMSAA; handledsoftwarepolygon drawing disabled. Original2Dsky/cockpit/HUD remain. Correctteamtextureframe selection and actualGDIblit alignment fixes included. Not an AI image or external upscale. Prototype requires moremission/combat/save/load qualification; currentrootbundledreleasecandidate stillusesstableoriginalsoftware3D fallback. Originalsimulation unchanged.
+GNome-hardware3D-experimental-1080p.png is actual native1920x1080 D3D11backbuffer from gpu-live-texture-frames: GPU-rasterized original world triangles,16xanisotropic textures,4xMSAA; handledsoftwarepolygon drawing disabled. Original2Dsky/cockpit/HUD remain. Correctteamtextureframe selection and actualGDIblit alignment fixes included. Not an AI image or external upscale. At the time the prototype still needed more mission/combat/save/load qualification, and the release candidate of that day used the Original software 3D. Originalsimulation unchanged.

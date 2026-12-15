@@ -620,6 +620,8 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
     }else if(state==0)retained_valid=0;
     memcpy(over,rgb,sizeof over);
     if(pending)for(int y=vy;y<vy+clip_h(vy,vh);y++)for(int x=vx;x<vx+clip_w(vx,vw);x++){unsigned i=y*W+x;if((over[i]&0xFFFFFF)==world[i])over[i]=KEY;}
+    /* Photo mode / spectator (freecam.c): no 2D at all but its overlay; F5 shots this present. */
+    {int gnome_freecam_present_gpu(uint32_t*,uint32_t);if(pending)gnome_freecam_present_gpu(over,KEY);}
     int art=0;
     {int gnome_frame_fading(void);if(gnome_art_wanted()&&!gnome_frame_fading()){uint32_t sys[256];int gnome_frame_palette(uint32_t*);{void gnome_art_source(int);int gdi=gnome_frame_palette(sys);if(!gdi)native32_system_palette(sys);gnome_art_source(gdi);}
         if(gnome_art_present(over,sys,KEY)){art=1;if(!pending){gpu3d_view(W,H,state==0?1:wide);gpu3d_begin(NULL,-1);}gnome_art_draw();}}}

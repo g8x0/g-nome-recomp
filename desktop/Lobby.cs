@@ -50,6 +50,8 @@ internal static class Lobby
     internal static async Task<IReadOnlyList<Game>> ListAsync(CancellationToken cancel = default)
     {
         using var answer = await Http.GetAsync(Base + "/lobby", cancel);
+        if (answer.StatusCode == System.Net.HttpStatusCode.NotFound)   /* a relay from before the public list */
+            throw new HttpRequestException("The public game list isn't switched on yet. Online play by code works as before: Tools > Online game code.");
         var body = await answer.Content.ReadFromJsonAsync<ListAnswer>(cancel);
         if (!answer.IsSuccessStatusCode || body?.Games is null)
             throw new HttpRequestException(body?.Error ?? $"the relay answered {(int)answer.StatusCode}");

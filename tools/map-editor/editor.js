@@ -5,6 +5,9 @@
 //   "Restore original" deletes the override (after keeping it in the history too);
 // - a new multiplayer map is a folder, GNome Data\Maps\<name>\ with map.json, map.table and thumbnail.png, that
 //   the game lists on the network setup screen next to its own maps, and that "Share" packs for the Mod browser.
+// A map can also carry settings the table has no column for (native/mapmod.c part 4): its look (a row of table
+// 2512: sky, palette, fog, ground) and, per unit row, a side and orders. A map mod keeps them in
+// Replace\<table> <name>.json next to its .table, a new map in map.json ("look", "units").
 (function () {
 "use strict";
 const { GameData, parseTable, tableRows, writeTable } = window.GNomeData, View3D = window.GNomeView3D;
@@ -25,13 +28,19 @@ const ROCK = [2482, 2483, 2484, 2485];                                          
 const COLS = 7;                                                                          // catalog, object id, x, z, height flag, yaw, skip
 const KEEP = 20;                                                                         // versions kept per map
 const SCENERY = new Set([237, 250, 251, 252, 253, 255]);                                 // classes "clear the scenery" skips
+const TERRAIN = new Set([250, 251, 252]);                                                 // laid on the 600 grid, turned in quarters
+// Looks: rows of table 2512 (script 2514): backdrop, palette, fog; column 6 the environment. One per sky picture.
+const LOOKS = [[0, "Desert, sky 1"], [2, "Desert, sky 2"], [3, "Desert, sky 3"], [4, "Ice, sky 1"], [5, "Ice, sky 2"], [6, "Ice, sky 3"],
+  [8, "Green, sky 1"], [9, "Green, sky 2"], [10, "Green, sky 3"], [12, "Dark, sky 1"], [13, "Dark, sky 2"], [14, "Dark, sky 3"]];
+const SIDES = [["", "As the game sets it"], ["enemy", "Enemy"], ["friendly", "Friendly"], ["neutral", "Neutral"]];
+const ORDERS = [["", "On its own"], ["guard", "Guard here"], ["patrol", "Patrol"], ["hunt", "Hunt the player"], ["follow", "Follow the player"]];
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const st = {
   data: null, source: null, missions: [], packages: [], catalog: [], mission: null, rows: [], orig: [], header: null, pal: null,
   sel: -1, multi: new Set(), placing: -1, undo: [], redo: [], dirty: false, snap: 75, meshes: new Map(), ground: [], drag: null, hover: -1,
-  override: null, cat: "all", clip: null, cursorG: null,
+  override: null, cat: "all", clip: null, cursorG: null, route: -1, extra: { look: null, units: new Map() }, meshKey: "0",
 };
 let view, overlay, octx;
 
@@ -190,17 +199,25 @@ async function listPackages() {
 async function keepVersion(path, what) {
   const fs = fsx(), bytes = path && await fs.read(path);
   if (!bytes || !fs.writable) return;
-  const key = historyKey();
-  await fs.write(`Backups/${key}/${stamp()} ${what}.table`, bytes);
-  const all = (await fs.list(`Backups/${key}`)).filter((f) => !f.dir).map((f) => f.name).sort().reverse();
-  for (const old of all.slice(KEEP)) await fs.remove(`Backups/${key}/${old}`);
+  const key = historyKey(), at = stamp(), json = settingsPath(path);
+  await fs.write(`Backups/${key}/${at} ${what}.table`, bytes);
+  const settings = json && await fs.read(json);                     // the look and the units' orders go with it
+  if (settings) await fs.write(`Backups/${key}/${at} ${what}.json`, settings);
+  const all = (await fs.list(`Backups/${key}`)).filter((f) => !f.dir && /\.table$/i.test(f.name)).map((f) => f.name).sort().reverse();
+  for (const old of all.slice(KEEP)) { await fs.remove(`Backups/${key}/${old}`); const j = `Backups/${key}/${old.replace(/\.table$/i, ".json")}`; if (await fs.read(j)) await fs.remove(j); }
+}
+/** Where the settings of the map whose table is at `path` live: map.json for a new map, <name>.json beside a mod. */
+function settingsPath(path) {
+  if (!path) return null;
+  if (st.mission?.kind === "package") return `${st.mission.pkg.dir}/map.json`;
+  return path.replace(/\.table$/i, ".json");
 }
 async function history() {
   const box = $("#history");
   if (!st.mission) return;
   const fs = fsx();
   if (!fs.writable) { box.innerHTML = `<p class="hint">History needs the GNome Data folder opened in Edge or Chrome (Open game files).</p>`; $("#histCount").textContent = ""; return; }
-  const all = (await fs.list(`Backups/${historyKey()}`)).filter((f) => !f.dir).map((f) => f.name).sort().reverse();
+  const all = (await fs.list(`Backups/${historyKey()}`)).filter((f) => !f.dir && /\.table$/i.test(f.name)).map((f) => f.name).sort().reverse();
   $("#histCount").textContent = all.length ? `${all.length} kept` : "";
   if (!all.length) { box.innerHTML = `<p class="hint">Every save keeps the version before it (the last ${KEEP}). Nothing kept for this map yet.</p>`; return; }
   box.innerHTML = `<ol>${all.map((n, i) => { const m = /^(\d{4}-\d\d-\d\d) (\d\d)(\d\d)(\d\d) ?(.*)\.table$/.exec(n);
@@ -215,6 +232,14 @@ async function revertTo(name) {
   const path = currentPath() ?? `Replace/${defaultOverrideName()}`;
   await keepVersion(currentPath(), "before revert");
   await fsx().write(path, bytes);
+  const json = await fsx().read(`Backups/${historyKey()}/${name.replace(/\.table$/i, ".json")}`);
+  if (st.mission.kind === "package") {                              // a new map: only its look and units go back
+    const m = st.mission.pkg.meta; delete m.look; delete m.units;
+    if (json) { try { const o = JSON.parse(new TextDecoder().decode(json)); if (o.look !== undefined) m.look = o.look; if (o.units) m.units = o.units; } catch { /* keep none */ } }
+    await fsx().write(`${st.mission.pkg.dir}/map.json`, new TextEncoder().encode(JSON.stringify(m, null, 2) + "\n"));
+    await fillMaps(); $("#mission").value = st.mission.value;          // re-read the new maps, this one included
+  } else if (json) await fsx().write(settingsPath(path), json);
+  else if (await fsx().read(settingsPath(path))) await fsx().remove(settingsPath(path));
   if (st.mission.kind === "shipped") st.override = path.slice("Replace/".length);
   st.dirty = false;
   await reloadCurrent();
@@ -290,11 +315,14 @@ async function loadShipped(table) {
   st.header = (await st.data.res(table)).slice(0, 60);
   st.override = await findOverride(table);
   let rows = st.orig.map((r) => [...r]);
+  st.extra = { look: null, units: new Map() };
   if (st.override) {
     try { const mt = parseTable(await fsx().read(`Replace/${st.override}`)); if (mt.id === table && mt.size[1] === COLS) rows = tableRows(mt); }
     catch (e) { status(`Could not read ${st.override}: ${e.message}`, "bad"); }
+    const j = await fsx().read(settingsPath(`Replace/${st.override}`));
+    if (j) { try { readSettings(JSON.parse(new TextDecoder().decode(j))); } catch { status(`Could not read the settings beside ${st.override}`, "bad"); } }
   }
-  st.mission = { ...m, kind: "shipped", name: missionName(m), net: NET[m.mission]?.[1] ?? null, value: `t:${table}` };
+  st.mission = { ...m, baseEnv: m.env, kind: "shipped", name: missionName(m), net: NET[m.mission]?.[1] ?? null, value: `t:${table}` };
   await show(rows);
   status(`${st.mission.name}: ${st.rows.length - 1} objects${st.override ? ", with your changes" : ", as the game ships it"}.`);
 }
@@ -305,10 +333,11 @@ async function loadPackage(dir, fresh = null) {
   st.orig = tableRows(await st.data.table(base.table));
   st.header = (await st.data.res(base.table)).slice(0, 60);
   st.override = null;
+  st.extra = { look: null, units: new Map() }; readSettings(p.meta);
   let rows = p.rows ?? st.orig.map((r) => [...r]);
   if (!p.rows) { const b = await fsx().read(`${dir}/map.table`); if (b) { const t = parseTable(b); if (t.size[1] === COLS) rows = tableRows(t); } }
   const [x0, x1, z0, z1] = p.meta.corners ?? [base.bounds.x0, base.bounds.x1, base.bounds.z0, base.bounds.z1];
-  st.mission = { ...base, bounds: { x0, x1, z0, z1 }, kind: "package", name: p.meta.name, net: NET[p.meta.base][1], pkg: { dir, meta: p.meta, fresh: !!fresh }, value: `p:${dir}` };
+  st.mission = { ...base, baseEnv: base.env, bounds: { x0, x1, z0, z1 }, kind: "package", name: p.meta.name, net: NET[p.meta.base][1], pkg: { dir, meta: p.meta, fresh: !!fresh }, value: `p:${dir}` };
   await show(rows);
   if (fresh) {
     st.dirty = true; modBadge();
@@ -318,16 +347,95 @@ async function loadPackage(dir, fresh = null) {
   status(`${p.meta.name}: your ${st.mission.net} map on ${NET[p.meta.base][0]}'s rules, ${st.rows.length - 1} objects.`);
 }
 async function show(rows) {
-  const m = st.mission;
   st.rows = rows; st.sel = -1; st.multi.clear(); st.undo = []; st.redo = []; st.dirty = false;
-  const envRow = tableRows(await st.data.table(2512)).find((r) => r[6] === m.env) ?? [0, 0, 2000];
-  st.pal = await st.data.palette(envRow[1]);
-  st.fog = envRow[2] > 100 ? envRow[2] * 3 : 0;
+  await applyLook();
+  frameMap();
+  list(); inspect(); mapinfo(); banner(); modBadge(); history(); gallery();
+}
+/** Palette, fog, background and ground of the map's look (its own, or the one the map sets). */
+async function applyLook() {
+  const m = st.mission, looks = tableRows(await st.data.table(2512));
+  const row = st.extra.look !== null && looks[st.extra.look] ? looks[st.extra.look] : looks.find((r) => r[6] === m.baseEnv) ?? [0, 0, 2000, 0, 0, 0, m.baseEnv];
+  m.env = row[6] ?? m.baseEnv;
+  st.pal = await st.data.palette(row[1]);
+  st.meshKey = `${m.env}/${row[1]}`;
+  st.fog = row[2] > 100 ? row[2] * 3 : 0;
   st.bg = BACKGROUND[m.env] ?? [80, 80, 80];
   await buildGround();
   await Promise.all(st.rows.slice(1).map((r) => meshFor(r[0])));
-  frameMap();
-  list(); inspect(); mapinfo(); banner(); modBadge(); history(); gallery();
+}
+/* ---------------- settings: look and units ---------------- */
+function readSettings(j) {
+  if (Number.isInteger(j?.look) && j.look >= 0 && j.look < 16) st.extra.look = j.look;
+  for (const u of Array.isArray(j?.units) ? j.units : []) {
+    if (!Number.isInteger(u?.row) || u.row < 1) continue;
+    st.extra.units.set(u.row, { side: SIDES.some(([k]) => k && k === u.side) ? u.side : "", do: ORDERS.some(([k]) => k && k === u.do) ? u.do : "",
+      radius: Number.isInteger(u.radius) ? u.radius : 0, path: Array.isArray(u.path) ? u.path.filter((n) => Number.isInteger(n) && n > 0) : [] });
+  }
+}
+/** The settings to save: only what differs from the game. */
+function settingsOut() {
+  const units = [];
+  for (const [row, u] of [...st.extra.units].sort((a, b) => a[0] - b[0])) {
+    if (!st.rows[row] || (!u.side && !u.do)) continue;
+    const o = { row }; if (u.side) o.side = u.side; if (u.do) o.do = u.do;
+    if (u.radius && (u.do === "guard" || u.do === "patrol")) o.radius = u.radius;
+    if (u.do === "patrol" && u.path.length) o.path = u.path.filter((n) => st.rows[n]);
+    units.push(o);
+  }
+  const out = {};
+  if (st.extra.look !== null) out.look = st.extra.look;
+  if (units.length) out.units = units;
+  return out;
+}
+const unitOf = (i) => st.extra.units.get(i) ?? { side: "", do: "", radius: 0, path: [] };
+function setUnit(i, f) {
+  remember();
+  const u = { ...unitOf(i), path: [...unitOf(i).path] }; f(u);
+  if (!u.side && !u.do) st.extra.units.delete(i); else st.extra.units.set(i, u);
+  refresh();
+}
+/** A unit, turret or building the game's AI runs (catalog kind 3 below class 240), not a player's place. */
+function isUnit(i) {
+  const c = st.catalog[st.rows[i]?.[0]];
+  return !!c && c.kind === 3 && c.cls < 240 && !(i === 1 && !st.mission.net) && !spawnRows().has(i);
+}
+function unitDefault(c) {
+  if (c.cls === 234) return "Left as it is, a pop-up turret stays shut and does nothing: in the game's missions a control building wakes it. Give it a side or orders to wake it.";
+  if (c.cls >= 200) return [221, 224, 231].includes(c.cls)
+    ? "Left as it is, it fights for its own side: it shoots at HAWCs and other vehicles (yours too once you are in one), not at pilots on foot."
+    : "A building: it has no weapons. Its side decides who attacks it.";
+  return st.mission.net
+    ? "Left as it is, the host's game runs it: it attacks the nearest unit of another side that it can see."
+    : "Left as it is, it joins your side: it carries your IFF code and attacks the mission's enemies (and turrets) it can see. The mission's goals don't know about it.";
+}
+/** Look changed to another environment: offer the new environment's own trees, rocks and river pieces. */
+function envOfCat(c) { return c?.env ? ENV.indexOf(c.env) : -1; }
+function counterpart(c, env) {
+  const code = (x) => (x.tex || "").toUpperCase().slice(1).replace(/\d+$/, "");
+  const pool = st.catalog.filter((x) => x.cls === c.cls && x.res && envOfCat(x) === env);
+  if (!pool.length) return null;
+  const own = st.catalog.filter((x) => x.cls === c.cls && x.res && envOfCat(x) === envOfCat(c));
+  if (own.length === pool.length) return pool[own.indexOf(c)];          // river sets: the same nine pieces in the same order
+  const size = (x) => (x.max ? x.max[0] * x.max[1] * x.max[2] : 0);
+  const same = pool.filter((x) => code(x) === code(c) && (x.tex || "").slice(1) === (c.tex || "").slice(1));
+  if (same.length) return same[0];
+  return pool.slice().sort((a, b) => Math.abs(Math.log((size(a) + 1) / (size(c) + 1))) - Math.abs(Math.log((size(b) + 1) / (size(c) + 1))))[0];
+}
+async function setLook(v) {
+  const before = st.mission.env;
+  remember();
+  st.extra.look = v === "" ? null : Number(v);
+  const looks = tableRows(await st.data.table(2512));
+  const env = st.extra.look === null ? st.mission.baseEnv : looks[st.extra.look][6];
+  const foreign = st.rows.map((r, i) => [i, st.catalog[r[0]]]).filter(([i, c]) => i > 0 && !st.rows[i][6] && envOfCat(c) >= 0 && envOfCat(c) !== env);
+  if (env !== before && foreign.length) {
+    const swap = await ask(`Swap the scenery for ${ENV[env]}?`, `<p>${foreign.length} trees, rocks or river pieces on this map are made for another environment. Their pictures use that environment's colours, which come out wrong in ${ENV[env]}.</p><p>Swap each for the nearest ${ENV[env]} piece (same kind, about the same size)? Pieces with no ${ENV[env]} twin stay. <kbd>Ctrl Z</kbd> undoes it.</p>`, "Swap them", "Keep them");
+    let n = 0;
+    if (swap) for (const [i, c] of foreign) { const t = counterpart(c, env); if (t) { st.rows[i][0] = t.row; n++; } }
+    if (swap) status(`Swapped ${n} of ${foreign.length} pieces for ${ENV[env]} ones.`, "good");
+  }
+  await applyLook(); refresh(); mapinfo(); gallery();
 }
 function frameMap() {
   const b = st.mission.bounds, cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
@@ -336,7 +444,7 @@ function frameMap() {
 }
 
 async function meshFor(catRow, v = view, cache = st.meshes) {
-  const key = `${catRow}@${st.mission?.env ?? 0}`;
+  const key = `${catRow}@${st.meshKey}`;
   if (cache.has(key)) return cache.get(key);
   const c = st.catalog[catRow];
   let mesh = null, box = null;
@@ -360,7 +468,7 @@ async function buildGround() {
   const base = GROUND[st.mission.env], b = st.mission.bounds, tiles = [];
   for (let k = 0; k < 4; k++) {
     const o = await st.data.object(base + k), m = o.model && await st.data.model(o.model);
-    tiles.push(m ? view.upload(`ground${base + k}`, m, st.pal) : []);
+    tiles.push(m ? view.upload(`ground${base + k}@${st.meshKey}`, m, st.pal) : []);
   }
   for (let x = b.x0; x < b.x1; x += 1200) {
     for (let z = b.z0; z < b.z1; z += 1200) { st.ground.push({ meshes: tiles[0], x, y: 0, z, yaw: 0 }); st.ground.push({ meshes: tiles[2], x, y: 0, z: z + 600, yaw: 0 }); }
@@ -371,7 +479,7 @@ async function buildGround() {
 /* ---------------- drawing ---------------- */
 const rad = (y) => (y / 100) * Math.PI / 180;
 const isSel = (i) => i === st.sel || st.multi.has(i);
-function boxOf(r) { return st.meshes.get(`${r[0]}@${st.mission.env}`)?.box ?? { min: [-150, 0, -150], max: [150, 150, 150] }; }
+function boxOf(r) { return st.meshes.get(`${r[0]}@${st.meshKey}`)?.box ?? { min: [-150, 0, -150], max: [150, 150, 150] }; }
 function footprint(r) {
   const b = boxOf(r), a = rad(r[5]), c = Math.cos(a), s = Math.sin(a);
   return [[b.min[0], b.min[2]], [b.max[0], b.min[2]], [b.max[0], b.max[2]], [b.min[0], b.max[2]]].map(([x, z]) => [r[2] + x * c + z * s, r[3] - x * s + z * c]);
@@ -381,7 +489,7 @@ function draw() {
   const inst = [...st.ground];
   st.rows.forEach((r, i) => {
     if (i === 0 || r[6]) return;
-    const info = st.meshes.get(`${r[0]}@${st.mission.env}`);
+    const info = st.meshes.get(`${r[0]}@${st.meshKey}`);
     if (!info?.mesh) return;
     inst.push({ meshes: info.mesh, x: r[2], y: 0, z: r[3], yaw: rad(r[5]), tint: isSel(i) ? [1.25, 1.35, 0.8] : null, lift: 1 });
   });
@@ -408,7 +516,7 @@ function drawOverlay() {
       if (p) { octx.strokeStyle = isSel(i) || i === st.hover ? "#ff5a4d" : "rgba(255,90,77,0.45)"; octx.lineWidth = 1.5; octx.beginPath(); octx.moveTo(p[0] - k, p[1] - k); octx.lineTo(p[0] + k, p[1] + k); octx.moveTo(p[0] + k, p[1] - k); octx.lineTo(p[0] - k, p[1] + k); octx.stroke(); }
       return;
     }
-    const noModel = !st.meshes.get(`${r[0]}@${st.mission.env}`)?.mesh;
+    const noModel = !st.meshes.get(`${r[0]}@${st.meshKey}`)?.mesh;
     if (isSel(i) || i === st.hover || noModel || changed || you || spawn) {
       octx.lineWidth = isSel(i) ? 2.5 : 1.5;
       octx.strokeStyle = isSel(i) ? "#c8ff3c" : you || spawn ? "#ffd23c" : cls === 500 ? "#ff5ad2" : cls >= 550 && cls < 560 ? "#5ad2ff" : changed ? "#9fe0ff" : "rgba(255,255,255,0.6)";
@@ -420,6 +528,21 @@ function drawOverlay() {
       if ((you || spawn) && p0) { octx.fillStyle = "#ffd23c"; octx.font = "600 11px system-ui, sans-serif"; octx.fillText(spawn ? `start ${spawns.get(i)}` : "you start here", p0[0] + 8, p0[1] - 8); }
     }
   });
+  for (const [i, u] of st.extra.units) {                              // a patrol's route, drawn when it is in hand
+    if (u.do !== "patrol" || !u.path.length || !(isSel(i) || st.route === i) || !st.rows[i]) continue;
+    const pts = [st.rows[i], ...u.path.map((n) => st.rows[n]).filter(Boolean), u.path.length > 1 ? st.rows[u.path[0]] : null].filter(Boolean).map((r) => P(r[2], r[3]));
+    if (pts.some((p) => !p)) continue;
+    octx.strokeStyle = octx.fillStyle = "#ff9f3c"; octx.lineWidth = 2; octx.setLineDash([8, 5]);
+    octx.beginPath(); pts.forEach((p, k) => (k ? octx.lineTo(p[0], p[1]) : octx.moveTo(p[0], p[1]))); octx.stroke(); octx.setLineDash([]);
+    octx.font = "600 11px system-ui, sans-serif";
+    u.path.forEach((n, k) => { const r = st.rows[n], p = r && P(r[2], r[3]); if (p) { octx.beginPath(); octx.arc(p[0], p[1], 4, 0, 7); octx.fill(); octx.fillText(String(k + 1), p[0] + 7, p[1] - 6); } });
+  }
+  for (const [i, u] of st.extra.units) {                              // side: a coloured ring under the unit
+    const r = st.rows[i]; if (!u.side || !r || r[6]) continue;
+    const p = P(r[2], r[3]); if (!p) continue;
+    octx.strokeStyle = u.side === "enemy" ? "#ff5a4d" : u.side === "friendly" ? "#5ad27a" : "#d0d0d0"; octx.lineWidth = 2;
+    octx.beginPath(); octx.arc(p[0], p[1], 9, 0, 7); octx.stroke();
+  }
   if (st.drag?.kind === "box") { const d2 = st.drag; octx.strokeStyle = "#c8ff3c"; octx.setLineDash([4, 3]); octx.strokeRect(Math.min(d2.x, d2.x2), Math.min(d2.y, d2.y2), Math.abs(d2.x2 - d2.x), Math.abs(d2.y2 - d2.y)); octx.setLineDash([]); }
   // compass: where +Z (the game's yaw 0) points on screen
   const c0 = P(view.cam.cx, view.cam.cz), c1 = P(view.cam.cx, view.cam.cz + 1000), c2 = P(view.cam.cx + 1000, view.cam.cz);
@@ -473,9 +596,18 @@ function changed() {
   if (st.mission.kind === "shipped" && !st.hinted) { st.hinted = true; banner(true); }
   coach.after("edit");
 }
-function remember() { st.undo.push(JSON.stringify(st.rows)); if (st.undo.length > 200) st.undo.shift(); st.redo = []; changed(); }
-function undo() { if (!st.undo.length) return; st.redo.push(JSON.stringify(st.rows)); st.rows = JSON.parse(st.undo.pop()); st.dirty = true; modBadge(); refresh(); }
-function redo() { if (!st.redo.length) return; st.undo.push(JSON.stringify(st.rows)); st.rows = JSON.parse(st.redo.pop()); st.dirty = true; modBadge(); refresh(); }
+// Undo keeps the rows and the settings (look, units) together.
+const snapshot = () => JSON.stringify({ rows: st.rows, look: st.extra.look, units: [...st.extra.units] });
+async function restore(json) {
+  const o = JSON.parse(json), look = st.extra.look;
+  st.rows = o.rows; st.extra = { look: o.look, units: new Map(o.units) };
+  st.dirty = true; modBadge();
+  if (o.look !== look) { await applyLook(); mapinfo(); gallery(); }
+  refresh();
+}
+function remember() { st.undo.push(snapshot()); if (st.undo.length > 200) st.undo.shift(); st.redo = []; changed(); }
+function undo() { if (!st.undo.length) return; st.redo.push(snapshot()); restore(st.undo.pop()); }
+function redo() { if (!st.redo.length) return; st.undo.push(snapshot()); restore(st.redo.pop()); }
 function refresh() { list(); inspect(); draw(); }
 function selection() { const s = new Set(st.multi); if (st.sel > 0) s.add(st.sel); return [...s].filter((i) => i > 0 && st.rows[i]); }
 function select(i, add = false) {
@@ -487,7 +619,11 @@ function select(i, add = false) {
 function rotate(by) {
   const s = selection(); if (!s.length) return;
   remember();
-  for (const i of s) { const r = st.rows[i]; let y = r[5] + by; while (y > 18000) y -= 36000; while (y <= -18000) y += 36000; r[5] = y; }
+  for (const i of s) {
+    const r = st.rows[i], q = TERRAIN.has(st.catalog[r[0]]?.cls);          // ridges, river pieces, mesas join on the 600 grid
+    let y = q ? Math.round((r[5] + (Math.abs(by) < 9000 ? Math.sign(by) * 9000 : by)) / 9000) * 9000 : r[5] + by;
+    while (y > 18000) y -= 36000; while (y <= -18000) y += 36000; r[5] = y;
+  }
   refresh();
 }
 function toggleDelete() {
@@ -534,7 +670,8 @@ function list() {
     const sp = spawns.get(i);
     li.className = (isSel(i) ? "sel " : "") + (r[6] && !sp ? "gone " : "") + (!sameRow(r, st.orig[i]) ? "changed" : "");
     li.title = `row ${i}, catalog row ${r[0]}${r[6] && !sp ? ", removed" : ""}`;
-    li.innerHTML = `<span>${i === 1 && !st.mission.net ? "You: " : sp ? `Start ${sp}: ` : ""}${esc(sp ? "player start" : nameOf(r))}</span><i>${r[2]}, ${r[3]}</i>`;
+    const u = st.extra.units.get(i), tag = u ? [u.side, u.do].filter(Boolean).join(", ") : "";
+    li.innerHTML = `<span>${i === 1 && !st.mission.net ? "You: " : sp ? `Start ${sp}: ` : ""}${esc(sp ? "player start" : nameOf(r))}${tag ? ` <b class="tag">${esc(tag)}</b>` : ""}</span><i>${r[2]}, ${r[3]}</i>`;
     li.onclick = (e) => select(i, e.shiftKey || e.ctrlKey || e.metaKey);
     frag.append(li);
   });
@@ -560,19 +697,63 @@ function inspect() {
     <label>Facing (&deg;) <input id="fy" type="number" step="15" value="${r[5] / 100}"></label>
     <label class="check" title="Height flag (column 4): the object stands at the mission's raised height"><input id="fh" type="checkbox" ${r[4] ? "checked" : ""}> Raised</label>
     <div class="row"><button id="bl">&#8634; 90&deg;</button><button id="br">&#8635; 90&deg;</button><button id="bd" class="${r[6] ? "" : "danger"}">${r[6] ? "Bring back" : "Remove"}</button></div>
-    ${o && !sameRow(r, o) ? `<p class="was">The game has it at ${o[2]}, ${o[3]}, ${o[5] / 100}&deg;${o[6] ? ", removed" : ""}. <button id="bo">Put back</button></p>` : ""}`;
+    ${o && !sameRow(r, o) ? `<p class="was">The game has it at ${o[2]}, ${o[3]}, ${o[5] / 100}&deg;${o[6] ? ", removed" : ""}. <button id="bo">Put back</button></p>` : ""}
+    ${isUnit(i) ? unitPanel(i, c) : ""}`;
   const num = (id, f) => { $(id).onchange = (e) => { remember(); f(Number(e.target.value)); list(); draw(); }; };
   num("#fx", (v) => (r[2] = Math.round(v))); num("#fz", (v) => (r[3] = Math.round(v))); num("#fy", (v) => (r[5] = Math.round(v * 100)));
   $("#fh").onchange = (e) => { remember(); r[4] = e.target.checked ? 1 : 0; list(); draw(); };
   $("#bl").onclick = () => rotate(-9000); $("#br").onclick = () => rotate(9000); $("#bd").onclick = toggleDelete;
   if ($("#bo")) $("#bo").onclick = () => { remember(); st.rows[i] = [...o]; refresh(); };
+  if (isUnit(i)) bindUnit(i);
+}
+/* What a unit does: its side and orders (native/mapmod.c part 4 applies them when the mission starts). */
+function ordersFor(c) {
+  if (c.cls < 200) return ORDERS;                                   // HAWCs, tanks, soldiers: everything
+  if ([221, 224, 231, 234].includes(c.cls)) return ORDERS.filter(([k]) => ["", "guard", "hunt"].includes(k));   // guns that cannot move
+  return ORDERS.slice(0, 1);                                         // buildings: a side only
+}
+function unitPanel(i, c) {
+  const u = unitOf(i), orders = ordersFor(c), net = st.mission.net;
+  const opt = (list, v) => list.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(t)}</option>`).join("");
+  const route = u.path.map((n) => (st.rows[n] ? `row ${n}` : null)).filter(Boolean);
+  return `<h4>What it does</h4>
+    <p class="hint">${esc(unitDefault(c))}</p>
+    <label>Side <select id="uSide">${opt(SIDES, u.side)}</select></label>
+    ${orders.length > 1 ? `<label>Orders <select id="uDo">${opt(orders, u.do)}</select></label>` : ""}
+    ${u.do === "guard" || u.do === "patrol" ? `<label title="How far it looks for something to attack">Range <input id="uRad" type="number" step="250" min="500" max="20000" value="${u.radius || (c.cls === 234 ? 2000 : 3000)}"></label>` : ""}
+    ${u.do === "patrol" ? `<p class="hint">Route: ${route.length ? route.map(esc).join(" &rarr; ") + (route.length > 1 ? ", then round again" : ", and it waits there") : "none yet: it guards where it stands"}. It stops to fight anything it sees on the way. Units drive straight from point to point: keep rivers and ridges out of the way, or use a bridge.</p>
+      <div class="row"><button id="uWay" class="${st.route === i ? "on" : ""}">${st.route === i ? "Done adding" : "Add waypoints&hellip;"}</button>${route.length ? `<button id="uClear">Clear route</button>` : ""}</div>` : ""}
+    ${net && (u.side || u.do) ? `<p class="hint">Network game: the host's computer runs it. Enemy fights every player; friendly counts as neutral there, because the players have no one side. Hunt and follow go for the nearest player.</p>` : ""}`;
+}
+function bindUnit(i) {
+  $("#uSide").onchange = (e) => setUnit(i, (u) => { u.side = e.target.value; });
+  if ($("#uDo")) $("#uDo").onchange = (e) => setUnit(i, (u) => { u.do = e.target.value; if (u.do !== "patrol") { u.path = []; if (st.route === i) st.route = -1; } });
+  if ($("#uRad")) $("#uRad").onchange = (e) => setUnit(i, (u) => { u.radius = Math.max(500, Math.min(20000, Math.round(Number(e.target.value) || 0))); });
+  if ($("#uWay")) $("#uWay").onclick = () => { st.route = st.route === i ? -1 : i; inspect(); status(st.route === i ? "Click the map to add waypoints in order (each is an invisible trigger zone). Esc or Done stops." : ""); };
+  if ($("#uClear")) $("#uClear").onclick = () => setUnit(i, (u) => { u.path = []; });
+}
+async function addWaypoint(x, z) {
+  const i = st.route, wp = st.catalog.find((c) => c.cls === 500 && c.res);
+  if (!(i > 0) || !wp) return;
+  remember();
+  st.rows.push([wp.row, 0, snapv(x), snapv(z), 0, 0, 0]);
+  await meshFor(wp.row);
+  const u = { ...unitOf(i), path: [...unitOf(i).path, st.rows.length - 1] }; st.extra.units.set(i, u);
+  st.sel = i; st.multi.clear(); refresh();
+  status(`Waypoint ${u.path.length} added (row ${st.rows.length - 1}). Click for the next, Esc when done.`, "good");
+}
+function lookPicker() {
+  const cur = st.extra.look === null ? "" : String(st.extra.look), own = LOOKS.find(([n]) => n === st.extra.look) ? [] : st.extra.look === null ? [] : [[st.extra.look, `Look ${st.extra.look}`]];
+  return `<label title="Sky picture, colours, fog and ground (table 2512)">Look <select id="mLook"><option value="" ${cur === "" ? "selected" : ""}>The game's (${esc(ENV[st.mission.baseEnv])})</option>${[...LOOKS, ...own].map(([n, t]) => `<option value="${n}" ${String(n) === cur ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+    <p class="hint">Changes the sky, colours, fog and ground for this map. The ground is one pattern per look: it cannot be painted, and the land is flat (the game has no heights).</p>`;
 }
 function mapinfo() {
-  const box = $("#mapinfo"), on = st.mission?.kind === "package";
+  const box = $("#mapinfo"), on = !!st.mission;
   box.hidden = $("#mapinfoTitle").hidden = !on;
   if (!on) return;
+  if (st.mission.kind !== "package") { box.innerHTML = lookPicker(); $("#mLook").onchange = (e) => setLook(e.target.value); return; }
   const m = st.mission.pkg.meta, b = st.mission.bounds;
-  box.innerHTML = `
+  box.innerHTML = `${lookPicker()}
     <label>Name <input id="mName" maxlength="40" value="${esc(m.name)}"></label>
     <label>About <input id="mDesc" maxlength="200" value="${esc(m.description ?? "")}"></label>
     <label>Author <input id="mAuth" maxlength="40" value="${esc(m.author ?? "")}"></label>
@@ -588,6 +769,7 @@ function mapinfo() {
     st.mission.bounds = nb; m.corners = [nb.x0, nb.x1, nb.z0, nb.z1]; await buildGround(); changed(); mapinfo(); draw();
   };
   $("#share").onclick = share;
+  $("#mLook").onchange = (e) => setLook(e.target.value);
 }
 function banner(edited = false) {
   const el = $("#banner"), m = st.mission;
@@ -629,12 +811,14 @@ function gallery() {
   const box = $("#gallery"), q = ($("#search").value || "").toLowerCase().trim();
   box.innerHTML = "";
   if (!st.catalog.length) return;
-  const items = st.catalog.filter((c) => c.res && (st.cat === "all" || c.cat === st.cat) && (!q || `${c.name} ${c.cat} ${c.row}`.toLowerCase().includes(q)));
+  const env = st.mission?.env ?? -1, foreign = (c) => envOfCat(c) >= 0 && envOfCat(c) !== env;
+  const items = st.catalog.filter((c) => c.res && (st.cat === "all" || c.cat === st.cat) && (!q || `${c.name} ${c.cat} ${c.row}`.toLowerCase().includes(q)))
+    .sort((a, b) => foreign(a) - foreign(b) || a.row - b.row);
   if (!items.length) { box.innerHTML = `<p class="empty">Nothing called "${esc(q)}"${st.cat !== "all" ? " here: try All" : ""}. Try tree, rock, bridge, turret, HAWC.</p>`; return; }
   for (const c of items) {
     const t = document.createElement("div");
-    t.className = "tile" + (st.placing === c.row ? " sel" : ""); t.draggable = true; t.dataset.row = c.row;
-    t.title = `${c.name} (catalog row ${c.row})`;
+    t.className = "tile" + (st.placing === c.row ? " sel" : "") + (foreign(c) ? " foreign" : ""); t.draggable = true; t.dataset.row = c.row;
+    t.title = `${c.name} (catalog row ${c.row})${foreign(c) ? `: made for ${c.env}, its colours come out wrong on a ${ENV[env]} map` : ""}`;
     const src = thumbs.get(thumbKey(c.row));
     t.innerHTML = `${src ? `<img alt="" src="${src}">` : `<div class="ph"></div>`}<span>${esc(c.name)}</span>`;
     t.onclick = () => { st.placing = st.placing === c.row ? -1 : c.row; gallery(); status(st.placing >= 0 ? `Click the map to place ${c.name}. Hold Shift to place several. Esc stops.` : ""); };
@@ -644,7 +828,7 @@ function gallery() {
   }
   renderThumbs(items.filter((c) => !thumbs.has(thumbKey(c.row))));
 }
-const thumbKey = (row) => `2|${st.data?.count ?? 0}|${st.mission?.env ?? 0}|${row}`;
+const thumbKey = (row) => `3|${st.data?.count ?? 0}|${st.meshKey}|${row}`;
 async function db() {
   if (thumbDB !== null) return thumbDB;
   thumbDB = await new Promise((ok) => {
@@ -734,6 +918,9 @@ async function save() {
     const name = st.override ?? defaultOverrideName(), fs = fsx();
     await keepVersion(st.override && `Replace/${st.override}`, "before save");
     await fs.write(`Replace/${name}`, writeTable(st.header, st.mission.table, rowsOut(), COLS));
+    const settings = settingsOut(), json = settingsPath(`Replace/${name}`);
+    if (Object.keys(settings).length) await fs.write(json, new TextEncoder().encode(JSON.stringify(settings, null, 2) + "\n"));
+    else if (await fs.read(json)) await fs.remove(json);
     st.override = name; st.dirty = false; modBadge(); list(); banner(); history();
     if (fs.downloaded) status(`Downloaded ${name}. Put it in GNome Data\\Maps\\Replace; the game uses it when the mission starts. Restore original = delete that file.`, "good");
     else status(`Saved. ${st.mission.net ? "Host a network game on this map to play it" : "Start the mission to play it (a running mission moves the objects now)"}. Restore original any time.`, "good");
@@ -743,6 +930,7 @@ async function savePackage() {
   const p = st.mission.pkg, m = p.meta, fs = fsx();
   m.version = p.fresh ? (m.version || "1.0.0") : bump(m.version);
   m.corners = [st.mission.bounds.x0, st.mission.bounds.x1, st.mission.bounds.z0, st.mission.bounds.z1];
+  delete m.look; delete m.units; Object.assign(m, settingsOut());
   if (!p.fresh) await keepVersion(`${p.dir}/map.table`, `v${m.version}`);
   await fs.write(`${p.dir}/map.table`, writeTable(st.header, st.mission.table, rowsOut(), COLS));
   await fs.write(`${p.dir}/map.json`, new TextEncoder().encode(JSON.stringify(m, null, 2) + "\n"));
@@ -775,6 +963,7 @@ async function revert() {
   await keepVersion(`Replace/${st.override}`, "before restore");
   const name = st.override;
   await fsx().remove(`Replace/${name}`);
+  if (await fsx().read(settingsPath(`Replace/${name}`))) await fsx().remove(settingsPath(`Replace/${name}`));
   st.dirty = false;
   if (fsx().removedByHand) { await ask("One more step", `<p>Delete <b>GNome Data\\Maps\\Replace\\${esc(name)}</b> yourself (or use the launcher: Mods &gt; Map mods &gt; Restore original). Then the original is back.</p>`, "OK", null); }
   await loadShipped(st.mission.table);
@@ -805,6 +994,7 @@ async function newMapDialog(base = null, fromCurrent = false) {
     if (fromCurrent && st.mission.mission === baseNo) rows = st.rows.map((r) => [...r]);
     if (clear) rows.forEach((r, i) => { const c = st.catalog[r[0]]; if (i > 1 && c && SCENERY.has(c.cls)) r[6] = 1; });
     const meta = { format: 1, name, description: $("#nDesc").value.trim(), author: $("#nAuth").value.trim(), base: baseNo, env: bm.env, corners: [bm.bounds.x0, bm.bounds.x1, bm.bounds.z0, bm.bounds.z1], version: "1.0.0" };
+    if (fromCurrent && st.mission.mission === baseNo) Object.assign(meta, settingsOut());    // its look and units' orders too
     $("#dialog").hidden = true;
     st.dirty = false;
     await loadPackage(dir, { dir, meta, rows });
@@ -879,6 +1069,7 @@ function bind() {
     const px = e.offsetX, py = e.offsetY;
     if (e.button === 2) { cam.rmb = true; st.drag = { kind: view.cam.mode === "3d" ? "look" : "pan", x: px, y: py, cam: { ...view.cam } }; return; }
     if (e.button === 1 || (e.button === 0 && e.altKey)) { e.preventDefault(); st.drag = { kind: e.button === 0 && view.cam.mode === "3d" ? "orbit" : "pan", x: px, y: py, cam: { ...view.cam } }; return; }
+    if (e.button === 0 && st.route > 0) { const g = view.ground(px, py); if (g) await addWaypoint(g[0], g[1]); return; }
     if (e.button === 0 && st.placing >= 0) { const g = view.ground(px, py); if (g) await addAt(st.placing, g[0], g[1]); if (!e.shiftKey) { st.placing = -1; gallery(); } return; }
     if (e.button === 0) {
       const i = pick(px, py), add = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -964,14 +1155,14 @@ function bind() {
     else if (key === "q") rotate(-1500);
     else if (key === "e") rotate(1500);
     else if (e.key === "Delete" || e.key === "Backspace") toggleDelete();
-    else if (e.key === "Escape") { if (!$("#help").hidden) help(false); else { st.placing = -1; gallery(); select(-1); } }
+    else if (e.key === "Escape") { if (!$("#help").hidden) help(false); else if (st.route > 0) { st.route = -1; inspect(); status(""); } else { st.placing = -1; gallery(); select(-1); } }
     else if (e.key === "Tab" && (e.target === cv || e.target === document.body)) { e.preventDefault(); setMode(view.cam.mode === "top" ? "3d" : "top"); }
   });
   window.addEventListener("keyup", (e) => { cam.keys.delete(e.code); if (e.key === "Shift") cam.keys.delete("Shift"); });
   window.addEventListener("blur", () => { cam.keys.clear(); cam.rmb = false; });
   $("#helpBtn").onclick = () => help();
   $("#help").onclick = () => help(false);
-  $("#helpAdd").onclick = () => ask("Adding objects", "<p>Drag a picture from the gallery onto the map, or click it and then click the map (hold <b>Shift</b> to place several). Hover a picture to see it turn.</p><p>Use the buttons to show one kind (vehicles, buildings, scenery, rivers, items) and the search box to find one by name.</p><p class=\"hint\">Added objects appear when the mission starts; moves show at once in a running single-player mission.</p>", "OK", null);
+  $("#helpAdd").onclick = () => ask("Adding objects", "<p>Drag a picture from the gallery onto the map, or click it and then click the map (hold <b>Shift</b> to place several). Hover a picture to see it turn.</p><p>Use the buttons to show one kind (vehicles, buildings, terrain, trees, items) and the search box to find one by name. Pieces made for another environment are faded: their colours come out wrong on this map. Terrain pieces (ridges, rivers, mesas) turn in quarter turns so they join up.</p><p class=\"hint\">Added objects appear when the mission starts; moves show at once in a running single-player mission.</p>", "OK", null);
   $("#mission").onchange = (e) => { coach.after("pick"); choose(e.target.value); };
   $("#save").onclick = save; $("#revert").onclick = revert; $("#saveNew").onclick = saveAsNew; $("#newMap").onclick = () => newMapDialog(); $("#play").onclick = play;
   $("#mtop").onclick = () => setMode("top"); $("#m3d").onclick = () => setMode("3d");
@@ -1062,7 +1253,7 @@ async function main() {
   view = new View3D($("#view")); overlay = $("#overlay"); octx = overlay.getContext("2d");
   bind();
   // tests and the launcher
-  window.mapEditor = { st, view, open, filesSource, save, select, setMode, draw, choose, addAt, rotate, toggleDelete, undo, revert, newMapDialog, share, history, copy, paste, coach, gallery, frameMap };
+  window.mapEditor = { st, view, open, setLook, setUnit, addWaypoint, settingsOut, filesSource, save, select, setMode, draw, choose, addAt, rotate, toggleDelete, undo, revert, newMapDialog, share, history, copy, paste, coach, gallery, frameMap };
   const q = new URLSearchParams(location.search);
   if (q.get("data")) {
     try { await open(urlSource(q.get("data"), q.get("save"))); }

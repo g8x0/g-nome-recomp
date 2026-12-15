@@ -35,7 +35,12 @@
       skip column becomes 1 is hidden (ObjectSetState 1), its hotspots disabled and taken out of the cells.
       New rows, a changed catalog row and a removed mod need the mission restarted (logged).
 
-   GNOME_MAP_MODS=0 turns both off. Logs [maps] lines. */
+   3. New maps for network games (below). 4. Settings a table has no column for, from a JSON file next to
+      the mod (or the new map's map.json): the map's look (a row of table 2512: sky, palette, fog, ground)
+      and, per unit row, a side and orders (guard, patrol, hunt, follow), applied with the game's own
+      scripts (part 4 below has the details; GNOME_MAP_UNITS=0 turns the units part off).
+
+   GNOME_MAP_MODS=0 turns all of it off. Logs [maps] and [units] lines. */
 #include <windows.h>
 #include <math.h>
 #include <stdint.h>
@@ -99,6 +104,7 @@ static void scan(const wchar_t *dir, int depth, const wchar_t *skip) {
 }
 static void pkgs_rescan(void);
 static void missing_tick(void);
+static void units_tick(void);
 static int npkgs;
 static void scan_all(void) {
     nmods = 0; scan(replace_dir, 0, NULL);
@@ -314,10 +320,49 @@ static void live(uint32_t id) {
     free(b);
 }
 
+#define SLOT(id) (MEM32(RT() + 0x3167u + 4u * ((uint32_t)(id) / 0x1528u)) ? \
+                  MEM32(RT() + 0x3167u + 4u * ((uint32_t)(id) / 0x1528u)) + 12u * ((uint32_t)(id) % 0x1528u) : 0u)
+
+/* GNOME_TRACE_UNITS=row,row,...: every 2 s in play, what those rows' units (and the player's) are doing. */
+static uint32_t tcell(uint32_t tid, uint32_t r, uint32_t c) {
+    uint32_t s = SLOT(tid), b = s ? MEM32(s) : 0;
+    if (!b || MEM32(b + 0x10u) != 2 || r >= MEM32(b + 0x28u) || c >= MEM32(b + 0x2Cu)) return 0;
+    return MEM32(MEM32(b) + 4u * (r * MEM32(b + 0x14u) + c));
+}
+static uint32_t trows(uint32_t tid) { uint32_t s = SLOT(tid), b = s ? MEM32(s) : 0; return b && MEM32(b + 0x10u) == 2 ? MEM32(b + 0x28u) : 0; }
+static void unit_line(const char *tag, uint32_t id) {
+    uint32_t o = object(id);
+    if (!o) { fprintf(stderr, "[units] %s unit %u: gone\n", tag, id); return; }
+    int32_t t58 = prop(o, 58), cur = prop(o, 60), t85 = prop(o, 85), t66 = prop(o, 66);
+    int32_t task = cur >= 0 && t58 ? (int32_t)tcell((uint32_t)t58, (uint32_t)cur, 0) : 0, target = cur >= 0 && t58 ? (int32_t)tcell((uint32_t)t58, (uint32_t)cur, 3) : 0;
+    int32_t full = 0, left = 0, ammo = 0;
+    for (uint32_t r = 0, n = t85 ? trows((uint32_t)t85) : 0; r < n && r < 64; r++) { full += (int32_t)tcell((uint32_t)t85, r, 2); left += (int32_t)tcell((uint32_t)t85, r, 3); }
+    for (uint32_t r = 0, n = t66 ? trows((uint32_t)t66) : 0; r < n && r < 16; r++) ammo += (int32_t)tcell((uint32_t)t66, r, 3);
+    fprintf(stderr, "[units] %s unit %u class %d at (%.0f, %.0f) p77 %d p54 %d p113 %d p115 %d p40 %d task %d (row %d, target %d) health %d/%d ammo %d p133 %d\n",
+            tag, id, prop(o, 0), F(o + 0x0Cu)[0] * 100.0f, F(o + 0x0Cu)[2] * 100.0f, prop(o, 77), prop(o, 54), prop(o, 113), prop(o, 115), prop(o, 40),
+            task, cur, target, left, full, ammo, prop(o, 133));
+}
+static void trace_units(void) {
+    static const char *e; static int got; static DWORD next;
+    if (!got) { got = 1; e = getenv("GNOME_TRACE_UNITS"); }
+    if (!e || !RT() || (int16_t)MEM16(0x1013CF40u) != 1) return;
+    DWORD now = GetTickCount(); if (next && (int32_t)(now - next) < 0) return; next = (now + 2000) | 1;
+    uint32_t t = G(1848);
+    unit_line("player", G(973));
+    for (const char *p = e; *p; ) {
+        char *end; long r = strtol(p, &end, 10); if (end == p) break;
+        char tag[16]; _snprintf(tag, sizeof tag, "row %ld", r); tag[15] = 0;
+        uint32_t id = t ? tcell(t, (uint32_t)r, 1) : 0;
+        if (id) unit_line(tag, id); else fprintf(stderr, "[units] %s: not placed\n", tag);
+        p = *end ? end + 1 : end;
+    }
+    fflush(stderr);
+}
+
 void gnome_mapmod_tick(void) {
     init();
     if (!on || watch == INVALID_HANDLE_VALUE) return;
-    if (RT()) missing_tick();
+    if (RT()) { missing_tick(); units_tick(); trace_units(); }
     if (trace && RT() && (int16_t)MEM16(0x1013CF40u) == 1) {        /* GNOME_TRACE_MAPS: where the player starts */
         static uint32_t told; uint32_t o = object(G(973));
         if (o && told != G(1848)) {
@@ -380,15 +425,13 @@ void gnome_mapmod_tick(void) {
    - A joiner whose maps don't include the host's code gets an extra row in the list, "Missing map", whose
      description says what to do, and a window at LAUNCH; it then plays the base mission's own layout.
    Off with the rest (GNOME_MAP_MODS=0). */
-#define SLOT(id) (MEM32(RT() + 0x3167u + 4u * ((uint32_t)(id) / 0x1528u)) ? \
-                  MEM32(RT() + 0x3167u + 4u * ((uint32_t)(id) / 0x1528u)) + 12u * ((uint32_t)(id) % 0x1528u) : 0u)
 void sub_1001F1F7(void);    /* ExecStmt(stmt, &advance) */
 void sub_100227EE(void);    /* string id -> pointer */
 
 typedef struct { int mission; uint32_t table; int dm; } base_t;
 static const base_t bases[7] = { {43, 9378, 1}, {80, 9389, 1}, {45, 9411, 1}, {46, 9423, 1}, {41, 9365, 0}, {44, 9400, 0}, {47, 9436, 0} };
 typedef struct {
-    wchar_t dir[MAX_PATH]; char name[48], desc[240]; int slot, dm; int32_t c[4]; uint32_t code, size; uint8_t *table;
+    wchar_t dir[MAX_PATH]; char name[48], desc[240]; int slot, dm; int32_t c[4]; uint32_t code, size; uint8_t *table; char *json;
 } pkg_t;
 static pkg_t pkgs[32];
 static const pkg_t *active;                                  /* the new map being played */
@@ -461,7 +504,7 @@ static void load_pkg(const wchar_t *dir) {
     k->dm = bases[k->slot].dm; k->table = t; k->size = tn;
     wcsncpy(k->dir, dir, MAX_PATH - 1);
     fprintf(stderr, "[maps] new map \"%s\" (%s, rules of mission %d, %u objects) code %08X from %ls\n", k->name, k->dm ? "deathmatch" : "team", base, ((uint32_t *)t)[10] - 1u, k->code, dir);
-    npkgs++; free(j);
+    k->json = j; npkgs++;
 }
 static void scan_pkgs(const wchar_t *dir, int depth) {
     wchar_t pat[MAX_PATH]; WIN32_FIND_DATAW f;
@@ -477,7 +520,7 @@ static void scan_pkgs(const wchar_t *dir, int depth) {
     FindClose(s);
 }
 static void pkgs_rescan(void) {
-    for (int i = 0; i < npkgs; i++) free(pkgs[i].table);
+    for (int i = 0; i < npkgs; i++) { free(pkgs[i].table); free(pkgs[i].json); }
     npkgs = 0; active = NULL;
     scan_pkgs(maps_dir, 0);
 }
@@ -657,6 +700,7 @@ static void point_base_table(void) {
     fprintf(stderr, "[maps] table %u (loaded) now new map \"%s\"\n", id, active->name);
 }
 /* Script boundary (timertrace.c gnome_exec_script, before each script runs). */
+static void look_enter(void);
 void gnome_mapmod_enter(uint32_t sid) {
     if (!inited) init();
     if (!on || !RT()) return;
@@ -705,6 +749,7 @@ void gnome_mapmod_enter(uint32_t sid) {
         point_base_table();
         fflush(stderr);
     }
+    if (sid == 2523u) look_enter();
     if (active && sid == 2515u) {                               /* script_2515(x1, x0, z1, z0): the play area */
         uint32_t fp = MEM32(RT() + 0x35CFu);
         if (trace) fprintf(stderr, "[maps] 2515 args %d %d %d %d\n", (int)MEM32(fp), (int)MEM32(fp - 4), (int)MEM32(fp - 8), (int)MEM32(fp - 12));
@@ -725,4 +770,309 @@ static void missing_tick(void) {
         if (want && d == dm) { MEM32(q + HDR + 4u * base) = want; MEM32(q + 0x28u) = base + 1u; }
     }
     missing_code = want; fflush(stderr);
+}
+
+/* 4. What placed units do, and the map's look (environment).
+
+   What a placed unit does on its own (tested, GNOME_TRACE_UNITS; MAPS.md "What objects do on their own"):
+   script 2043 places a vehicle or a turret with property 77 = -1 (a computer pilot) and puts it in the unit
+   list; every mission's setup then runs script_2530(mission, table, mode), which gives every row's unit
+   (not the player's) team 0 (property 54) and the death handler 2278, and only then makes the mission's own
+   enemies hostile (script_2094(unit, side 115, team 54, pilot 77), e.g. 1-1's rows 2-6 to side 2, team 2).
+   Hostility is script_2080: two units fight when their IFF codes (property 113, G1225[team % 8], set by
+   script_406) differ and neither is 0; a pilot on foot by team. So in a campaign mission an added HAWC
+   carries the player's own code and is his ally (it hunts the mission's enemies and anything else hostile
+   within its sight, property 40, through the idle scan 2339 -> 2347, a guard task as wide as its sight);
+   turrets and rocket towers set their own side (script 4550/4601: side 1, another code) and shoot at the
+   vehicles of every other code, the added HAWCs and the mission's enemies included, but not at a pilot on
+   foot (compared by team, and theirs is set to 0 like the player's); a pop-up turret (class 234) stays shut and does nothing until a
+   control building wakes it (script 2127: guard task 2024 radius 2000, update script 1743, hook G991 =
+   2128 opens it to fire).
+
+   A map can say otherwise for any of its rows: "units" in map.json (a new map) or in
+   <table id> <name>.json next to a map mod's .table, each {"row": n, "side": "enemy" | "friendly" |
+   "neutral", "do": "guard" | "patrol" | "hunt" | "follow", "radius": script units, "path": [rows]}. Applied
+   once the mission is in play (after its own setup), with the game's own scripts and task externs:
+   - side: script_2094 as the missions do. Enemy = the team of the mission's own hostile units (found in the
+     table; team 2 if there are none), friendly = the player's team, neutral = IFF code 0, which script_2080
+     never counts as hostile in either direction. Network games: enemy = team 6 (no player's), friendly is
+     treated as neutral (there is no one player to side with). The side is set on every copy (so all agree
+     who is hostile); the orders only on the host, whose AI runs the computer's units (script 419).
+   - do: the orders the game's radio gives a wingman (script 1991): guard = task 2024 (attack what comes within
+     `radius`, default 3000), hunt = task 2019 on the player's unit (G973, renewed when he changes unit; in
+     a network game the nearest player's, from the game's unit list G781, switching when another is 1500 nearer),
+     follow = task 2018 (distance 1000), patrol = task 2016 ("come to me") to each row of `path` in turn, looking
+     out on the way with script_2015 as the guard task does (an enemy within `radius` is attacked first, then
+     it carries on; the next point once within 600). A pop-up turret given a
+     side or an order is woken as script 2127 wakes it.
+   The look: "look": a row of table 2512 (0-15: sky, palette, fog; its column 6 the environment 0-3 that
+   picks the ground tiles, the ridges' rock and the background colour). script_2523(mission, table,
+   environment) is given that environment and script_2513(look) is run as it starts, so the whole map is
+   laid out in it. Objects keep their own textures, which use the environment's 60 palette colours
+   (186-245): the editor offers to swap trees, rocks and river pieces for the new environment's own.
+   GNOME_MAP_UNITS=0 turns the units part off. GNOME_TRACE_UNITS=row,row logs those rows every 2 s. */
+void sub_1001F1F7(void);
+typedef struct { uint32_t eax, ecx, edx, ebx, esp, ebp, esi, edi, cur, fp; } regs_t;
+static void regs_save(regs_t *r) { r->eax = g_eax; r->ecx = g_ecx; r->edx = g_edx; r->ebx = g_ebx; r->esp = g_esp; r->ebp = g_ebp; r->esi = g_esi; r->edi = g_edi; r->cur = g_cur_func; r->fp = MEM32(RT() + 0x35CFu); }
+static void regs_load(const regs_t *r) { MEM32(RT() + 0x35CFu) = r->fp; g_eax = r->eax; g_ecx = r->ecx; g_edx = r->edx; g_ebx = r->ebx; g_esp = r->esp; g_ebp = r->ebp; g_esi = r->esi; g_edi = r->edi; g_cur_func = r->cur; }
+/* A plugin function (render.*) by its call id, through an expression statement (0xAF: 01 constants, 0D call). */
+enum { X_SETPROP = 0x174, X_SETUPDATE = 0x17C, X_SETTASKFIELD = 0x19F, X_CLEARTASKS = 0x1A1, X_SETCURRENT = 0x1A3 };
+static void ext(uint32_t fid, int argc, const int32_t *a) {
+    uint8_t eb[160]; int en = 6;
+    eb[0] = 0xAF; eb[1] = 0;
+    eb[en++] = 0x01; memcpy(eb + en, &fid, 4); en += 4;
+    for (int i = 0; i < argc; i++) { eb[en++] = 0x01; memcpy(eb + en, &a[i], 4); en += 4; }
+    eb[en++] = 0x0D; memset(eb + en, 0, 4); memcpy(eb + en + 4, &argc, 4); en += 8;
+    eb[en++] = 0; if (en & 1) eb[en++] = 0;
+    uint32_t n = (uint32_t)en; memcpy(eb + 2, &n, 4);
+    regs_t r; regs_save(&r);
+    uint32_t nfp = r.fp - 4u * 256u;
+    for (int i = 0; i < 16; i++) MEM32(nfp - 4u * (uint32_t)i) = 0;
+    MEM32(RT() + 0x35CFu) = nfp;
+    uint32_t at = (r.esp - 0x400u - n) & ~3u, adv = at - 8u;
+    memcpy((void *)ADDR(at), eb, n);
+    g_esp = adv - 16u; g_esp -= 4; MEM32(g_esp) = adv; g_esp -= 4; MEM32(g_esp) = at; g_esp -= 4; MEM32(g_esp) = 0;
+    sub_1001F1F7();
+    regs_load(&r);
+}
+static void setprop(uint32_t u, int32_t p, int32_t v) { int32_t a[3] = { (int32_t)u, p, v }; ext(X_SETPROP, 3, a); }
+static void task(uint32_t u, int32_t script_id, int32_t target, int32_t a4, int32_t a5) {
+    int32_t a[9] = { (int32_t)u, script_id, 5, target, a4, a5, 0, 0, 0 }; ext(X_SETCURRENT, 9, a);
+}
+
+/* The settings of the map whose table this is: the new map being played, or the map mod's .json. */
+static char *settings_json(uint32_t id) {
+    if (active && id == bases[active->slot].table) return active->json ? _strdup(active->json) : NULL;
+    const mod_t *m = find(id);
+    if (!m) return NULL;
+    wchar_t path[MAX_PATH]; wcsncpy(path, m->path, MAX_PATH - 1); path[MAX_PATH - 1] = 0;
+    size_t n = wcslen(path); if (n < 6) return NULL;
+    wcscpy(path + n - 6, L".json");
+    uint32_t size = 0; return (char *)slurp(path, &size);
+}
+
+typedef struct { uint32_t row; char side, act; int32_t radius; uint32_t path[16]; int npath, wp; uint32_t aim; } uset_t;
+static uset_t us[256];
+static int nus, units_on = -1, us_mp;
+static uint32_t us_table, us_first, us_team_enemy, us_side_enemy;
+static DWORD us_next;
+
+static int parse_units(const char *j) {
+    nus = 0;
+    const char *p = j ? jfind(j, "units") : NULL;
+    if (!p || *p != '[') return 0;
+    for (p++; *p && *p != ']' && nus < (int)(sizeof us / sizeof *us); ) {
+        const char *b = strchr(p, '{'), *e = b ? strchr(b, '}') : NULL;
+        const char *close = strchr(p, ']');
+        if (!b || !e || (close && close < b)) break;
+        char o[512]; size_t len = (size_t)(e - b + 1); if (len >= sizeof o) len = sizeof o - 1;
+        memcpy(o, b, len); o[len] = 0;
+        uset_t *u = &us[nus]; memset(u, 0, sizeof *u);
+        int32_t v = 0; char w[24];
+        if (jnum(o, "row", &v) && v > 0) {
+            u->row = (uint32_t)v;
+            jstr(o, "side", w, sizeof w); u->side = !strcmp(w, "enemy") ? 'e' : !strcmp(w, "friendly") ? 'f' : !strcmp(w, "neutral") ? 'n' : 0;
+            jstr(o, "do", w, sizeof w); u->act = !strcmp(w, "guard") ? 'g' : !strcmp(w, "patrol") ? 'p' : !strcmp(w, "hunt") ? 'h' : !strcmp(w, "follow") ? 'f' : 0;
+            if (jnum(o, "radius", &v) && v >= 300 && v <= 100000) u->radius = v;
+            const char *q = jfind(o, "path");
+            if (q && *q == '[') for (q++; *q && *q != ']' && u->npath < 16; ) {
+                char *end; long r = strtol(q, &end, 10);
+                if (end == q) { q++; continue; }
+                if (r > 0) u->path[u->npath++] = (uint32_t)r;
+                q = end;
+            }
+            if (u->side || u->act) nus++;
+        }
+        p = e + 1;
+    }
+    return nus;
+}
+
+static uint32_t row_unit(uint32_t row) { return us_table ? tcell(us_table, row, 1) : 0; }
+static int32_t cur_task(uint32_t o, int32_t *target) {
+    int32_t t58 = prop(o, 58), cur = prop(o, 60);
+    if (target) *target = cur >= 0 && t58 ? (int32_t)tcell((uint32_t)t58, (uint32_t)cur, 3) : 0;
+    return cur >= 0 && t58 ? (int32_t)tcell((uint32_t)t58, (uint32_t)cur, 0) : 0;
+}
+static float dist(uint32_t a, uint32_t b) {
+    uint32_t oa = object(a), ob = object(b);
+    if (!oa || !ob) return 1e9f;
+    float dx = (F(oa + 0x0Cu)[0] - F(ob + 0x0Cu)[0]) * 100.0f, dz = (F(oa + 0x0Cu)[2] - F(ob + 0x0Cu)[2]) * 100.0f;
+    return sqrtf(dx * dx + dz * dz);
+}
+static int net_host(void) { return !G(982) || (MEM32(0x1021E01Cu) && MEM32(MEM32(0x1021E01Cu) + 0x64u)); }
+/* The player a hunter or follower goes for: in a network game the nearest player's unit (the game's unit
+   list G781[0..G1817), property 77 = the player's id), else this copy's player (G973). */
+static uint32_t player_for(uint32_t u) {
+    uint32_t best = G(973), ob = object(best); float bd = !ob || prop(ob, 0) == 270 ? 1e9f : dist(u, best);
+    if (!us_mp) return best;
+    uint32_t n = G(1817); if (n > 150) n = 150;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t id = G(781 + i), o = object(id);
+        if (!o || id == u || prop(o, 77) <= 0 || prop(o, 0) == 270) continue;
+        float d = dist(u, id); if (d < bd) { bd = d; best = id; }
+    }
+    return best;
+}
+static const char *act_name(char a) { return a == 'g' ? "guard" : a == 'p' ? "patrol" : a == 'h' ? "hunt the player" : a == 'f' ? "follow the player" : "its own"; }
+static const char *side_name(char s) { return s == 'e' ? "enemy" : s == 'f' ? "friendly" : s == 'n' ? "neutral" : "as placed"; }
+
+/* The team the mission's own hostile units are on: the commonest team among computer-piloted units whose
+   IFF code is not the player's (rows the map does not set itself). */
+static void find_enemy_team(uint32_t po) {
+    int count[8] = { 0 }; int32_t side[8] = { 0 };
+    uint32_t rows = trows(us_table);
+    for (uint32_t r = 2; r < rows; r++) {
+        int mine = 0; for (int i = 0; i < nus; i++) if (us[i].row == r) mine = 1;
+        uint32_t o = mine ? 0 : object(tcell(us_table, r, 1));
+        if (!o || prop(o, 77) >= 0 || prop(o, 0) >= 240) continue;
+        int32_t code = prop(o, 113), t = prop(o, 54);
+        if (!code || code == prop(po, 113) || t < 0 || t > 7) continue;
+        count[t]++; side[t] = prop(o, 115);
+    }
+    int best = -1; for (int t = 0; t < 8; t++) if (count[t] && (best < 0 || count[t] > count[best])) best = t;
+    if (best >= 0 && best != prop(po, 54)) { us_team_enemy = (uint32_t)best; us_side_enemy = (uint32_t)side[best]; }
+    else { us_team_enemy = prop(po, 54) != 2 ? 2u : 1u; us_side_enemy = us_team_enemy; }
+}
+
+static void wake_popup(uint32_t u, int32_t radius) {             /* as script 2127 wakes a control building's turrets */
+    int32_t a[2] = { (int32_t)u, 1743 };
+    int32_t t[9] = { (int32_t)u, 2024, 2, 0, radius, 0, 0, 0, 0 };
+    ext(X_SETCURRENT, 9, t);
+    ext(X_SETUPDATE, 2, a);
+    if (!G(991)) G(991) = 2128;                                  /* opens it when it attacks, as missions with pop-ups do */
+}
+
+static void order(uset_t *s, uint32_t u, uint32_t o, int first) {
+    int32_t cls = prop(o, 0), radius = s->radius ? s->radius : (cls == 234 ? 2000 : 3000);
+    uint32_t player = player_for(u);
+    switch (s->act) {
+    case 'g':
+        if (cls == 234) { wake_popup(u, radius); break; }
+        task(u, 2024, 0, radius, 0); break;
+    case 'h':
+        if (cls == 234 && first) wake_popup(u, radius);
+        task(u, 2019, (int32_t)player, 0, 0); s->aim = player; break;
+    case 'f':
+        task(u, 2018, (int32_t)player, 1000, prop(o, 35)); s->aim = player; break;
+    case 'p': {
+        if (!s->npath) { task(u, 2024, 0, radius, 0); break; }
+        uint32_t w = row_unit(s->path[s->wp % s->npath]);
+        if (w && object(w)) task(u, 2016, (int32_t)w, 300, prop(o, 35));   /* "come to me" pace, as the radio's */
+        break; }
+    default:
+        if (cls == 234 && s->side && s->side != 'n') wake_popup(u, radius);
+    }
+}
+
+static void apply_units(void) {
+    uint32_t po = object(G(973));
+    if (!po) return;
+    find_enemy_team(po);
+    us_mp = G(982) != 0;
+    int done = 0;
+    for (int i = 0; i < nus; i++) {
+        uset_t *s = &us[i];
+        uint32_t u = row_unit(s->row), o = object(u);
+        if (!o) { fprintf(stderr, "[units] row %u: no unit placed (removed, or not a unit)\n", s->row); continue; }
+        int32_t cls = prop(o, 0);
+        if (cls >= 240) { fprintf(stderr, "[units] row %u: class %d is not a unit; ignored\n", s->row, cls); s->side = s->act = 0; continue; }
+        int32_t pilot = prop(o, 77) == -1000 ? -1000 : -1;
+        char side = s->side == 'f' && us_mp ? 'n' : s->side;
+        if (side == 'e') {
+            uint32_t team = us_mp ? 6u : us_team_enemy, sd = us_mp ? 6u : us_side_enemy;
+            uint32_t a[4] = { u, sd, team, (uint32_t)pilot }; script(2094, 4, a);
+        } else if (side == 'f') {
+            uint32_t a[4] = { u, (uint32_t)prop(po, 115), (uint32_t)prop(po, 54), (uint32_t)pilot }; script(2094, 4, a);
+        } else if (side == 'n') {
+            uint32_t a[4] = { u, 0, (uint32_t)prop(po, 54), (uint32_t)pilot }; script(2094, 4, a);
+            setprop(u, 113, 0);
+        }
+        if ((s->act || (cls == 234 && side && side != 'n')) && net_host()) {   /* the host's AI runs every unit */
+            if (s->act) { int32_t c[1] = { (int32_t)u }; ext(X_CLEARTASKS, 1, c); }
+            order(s, u, o, 1);
+        }
+        int32_t target = 0, t = cur_task(o, &target);
+        fprintf(stderr, "[units] row %u (unit %u, class %d): side %s (team %d, IFF %d), %s; task %d target %d\n", s->row, u, cls,
+                side_name(side), prop(o, 54), prop(o, 113), act_name(s->act), t, target);
+        done++;
+    }
+    fprintf(stderr, "[units] table %u: %d unit setting(s) applied%s (enemies are team %u)\n", us_table, done, us_mp ? " in a network game" : "", us_mp ? 6u : us_team_enemy);
+    fflush(stderr);
+}
+
+/* Orders that need looking after: hunt/follow follow the player into another unit, patrol moves on. */
+static void keep_orders(void) {
+    for (int i = 0; i < nus; i++) {
+        uset_t *s = &us[i];
+        if (!s->act) continue;
+        uint32_t u = row_unit(s->row), o = object(u);
+        if (!o || prop(o, 0) == 270) continue;
+        int32_t target = 0, t = cur_task(o, &target);
+        if (s->act == 'h' || s->act == 'f') {
+            int want = s->act == 'h' ? 2019 : 2018;
+            uint32_t p = player_for(u), ap = object(s->aim);
+            /* keep the one it has unless that one is gone or another player is much nearer */
+            if (us_mp && ap && prop(ap, 0) != 270 && p != s->aim && dist(u, p) + 1500.0f > dist(u, s->aim)) p = s->aim;
+            if (t == want && (uint32_t)target == p) continue;
+            if (s->act == 'h' && t == 2019 && target && s->aim == p) continue;         /* busy with something that shot at it */
+            if (s->act == 'f' && t == 2019) continue;                                  /* a follower defending itself */
+            order(s, u, o, 0);
+            fprintf(stderr, "[units] row %u: %s again (unit %u)\n", s->row, act_name(s->act), s->aim);
+        } else if (s->act == 'p') {
+            if (t == 2019) continue;                                                   /* fighting on the way */
+            uint32_t w = s->npath ? row_unit(s->path[s->wp % s->npath]) : 0;
+            if (!w || !object(w)) continue;
+            if (dist(u, w) <= 600.0f) {
+                s->wp = (s->wp + 1) % s->npath;
+                fprintf(stderr, "[units] row %u reached row %u; on to row %u\n", s->row, s->path[(s->wp + s->npath - 1) % s->npath], s->path[s->wp]);
+                order(s, u, o, 0); continue;
+            }
+            if (t != 2016 || (uint32_t)target != w) { order(s, u, o, 0); continue; }
+            /* on the way: look out as the guard task does (script_2015: an enemy within radius gets an
+               attack task chained before this one, which carries on afterwards) */
+            uint32_t a[5] = { u, (uint32_t)(s->radius ? s->radius : 3000), u, (uint32_t)prop(o, 60), 1 };
+            script(2015, 5, a);
+            int32_t foe = 0;
+            if (cur_task(o, &foe) == 2019) fprintf(stderr, "[units] row %u (patrol) attacks unit %d on the way\n", s->row, foe);
+        } else if (s->act == 'g' && t == 0 && prop(o, 60) < 0) order(s, u, o, 0);
+    }
+    fflush(stderr);
+}
+
+static void units_tick(void) {
+    if (units_on < 0) { const char *e = getenv("GNOME_MAP_UNITS"); units_on = !e || atoi(e) != 0; }
+    if (!units_on || (int16_t)MEM16(0x1013CF40u) != 1) return;
+    uint32_t t = G(1848), first = t ? tcell(t, 1, 1) : 0;
+    if (!t || !first) return;
+    if (t != us_table || first != us_first) {                       /* a mission (or the same one again) started */
+        us_table = t; us_first = first;
+        char *j = settings_json(t);
+        parse_units(j); free(j);
+        if (nus) apply_units();
+        us_next = GetTickCount() + 1000;
+        return;
+    }
+    if (!nus) return;
+    if (!net_host()) return;                                        /* only the host runs the computer's units */
+    DWORD now = GetTickCount();
+    if ((int32_t)(now - us_next) < 0) return;
+    us_next = now + 500;
+    keep_orders();
+}
+
+/* script_2523(mission, table, environment) is starting: the map's own look, if it has one. */
+static void look_enter(void) {
+    uint32_t fp = MEM32(RT() + 0x35CFu), table = MEM32(fp - 4);
+    char *j = settings_json(table);
+    int32_t look = -1;
+    if (j && jnum(j, "look", &look) && look >= 0 && look < 16) {
+        uint32_t env = tcell(2512, (uint32_t)look, 6), was = MEM32(fp - 8);
+        if (env <= 3) {
+            uint32_t a[1] = { (uint32_t)look }; script(2513, 1, a);  /* G1851 = look: sky, palette, fog (2514 uses it) */
+            MEM32(fp - 8) = env;                                      /* ground tiles, ridges' rock, background colour */
+            fprintf(stderr, "[maps] table %u: look %d (environment %u, was %u)\n", table, look, env, was);
+        }
+    }
+    free(j); fflush(stderr);
 }

@@ -89,6 +89,12 @@
   #inspect input[type=number], #mapinfo input { width: 100%; }
   #inspect .row, #mapinfo .row { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
   #inspect .was { margin-top: 12px; font-size: 12px; color: var(--dim); }
+  #inspect h4 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+  #inspect select, #mapinfo select { width: 100%; }
+  #inspect button.on { border-color: var(--sel); color: var(--sel); }
+  #rows .tag { font-weight: 600; font-size: 10px; color: #ff9f3c; margin-left: 4px; }
+  .tile.foreign { opacity: .55; }
+  .tile.foreign:hover { opacity: 1; }
   #history ol { margin: 0; padding: 0 0 0 18px; font-size: 12px; max-height: 160px; overflow: auto; }
   #history li { display: list-item; padding: 2px 0; cursor: default; white-space: normal; }
   #history li:hover { background: none; }
@@ -179,7 +185,7 @@
     <tr><td>drag from the gallery</td><td>place a new object (or click it, then click the map)</td></tr>
     <tr><td><kbd>Ctrl C</kbd> / <kbd>Ctrl V</kbd></td><td>copy the selection / paste it at the cursor</td></tr>
     <tr><td><kbd>R</kbd> / <kbd>Shift R</kbd></td><td>turn 90&deg;</td></tr>
-    <tr><td><kbd>Q</kbd> / <kbd>E</kbd></td><td>turn 15&deg; (when not flying)</td></tr>
+    <tr><td><kbd>Q</kbd> / <kbd>E</kbd></td><td>turn 15&deg; (when not flying; ridges, river pieces and mesas turn 90&deg;)</td></tr>
     <tr><td><kbd>Del</kbd></td><td>remove / bring back</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>deselect, stop placing</td></tr>
     <tr><td><kbd>Ctrl Z</kbd> / <kbd>Ctrl Y</kbd></td><td>undo / redo</td></tr>

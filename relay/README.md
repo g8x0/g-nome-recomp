@@ -22,7 +22,11 @@ holds a name, map, mode, players, version and a password flag; never an address 
 game. Limits: 300 listed games, names cut to 32 characters, 60 list reads and 10 join tries a minute per address,
 updates at most every 5 s and only from the host's own connection.
 
-### Deploying this version (the owner does this; once)
+### Deploying this version (the owner does this, once)
+
+The public game list needs this version of the relay. Until it is deployed, G-Nome 0.1.23's *Tools > Browse public
+games* says the list isn't switched on yet; playing by code works either way.
+
 
 1. In this folder: `npx wrangler login` (opens the browser for the Cloudflare account that owns
    `g-nome-relay`), if this PC isn't logged in yet.
@@ -31,13 +35,12 @@ updates at most every 5 s and only from the host's own connection.
    on their own.
 3. Check it: `curl https://g-nome-relay.gnome-play.workers.dev/health` answers `g-nome relay 2`, and
    `curl https://g-nome-relay.gnome-play.workers.dev/lobby` answers `{"games":[],"ttl":90}`.
-4. Then release the launcher and game that list and browse (older copies keep working by code; they just never
-   appear in the list, and their text messages were already ignored by the old relay).
+4. Older copies keep working by code; they just never appear in the list.
 
 Cost on the free plan: each listed host sends one extra message about every 30 s (a change sends sooner, at most
 every 6 s), and the `Lobby` object writes its storage only when a game's details change or every 45 s. Each
 launcher with the browser open reads the list every 5 s (one request each). Undo: deploy the previous
 `src/index.js` with a `[[migrations]] tag = "v3" deleted_classes = ["Lobby"]` entry added.
 
-Deploy it (needs `npx wrangler login` once): `npx wrangler deploy`. The address is
-`https://<worker name>.<account subdomain>.workers.dev`. The launcher's default is in `desktop/Online.cs`.
+The address is `https://<worker name>.<account subdomain>.workers.dev`; the launcher's default is in
+`desktop/Online.cs`.

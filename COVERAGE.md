@@ -1,5 +1,18 @@
 # Mode and mission coverage
 
+## 0.1.23 (2026-12-15)
+
+- **Campaign and training:** all 25 missions (1-1 to 4-6 and T1-T3) reach play on both renderers, Hardware 3D and
+  Original, with 0 faults (`tools/mission_run.py`, as in the table below).
+- **Co-op campaign:** two copies on one PC over loopback, host and joiner, all 22 story missions.
+- **Deathmatch:** two copies on one PC over loopback.
+- **Kill-cam:** a forced-death run on 1-1 (the test switch `GNOME_TEST_DIE` destroys the player's unit).
+- **Script mods:** a mod replacing script 2619 loads and runs on 1-1.
+
+The sections below are the earlier, more detailed runs of 2026-12-12, kept as they were recorded.
+
+## The first full run (2026-12-12)
+
 Last run: 2026-12-12, on a private hidden desktop. The mission runs used that day's 16:21 build. The final build (runtime MD5 `c4406f5ad2ae4ecd7258bf29615277e0`) differs from it only by a fix on the Network screen, and it passed both frame gates.
 
 Every mission was started through the real menus, the way a player starts one. With the cheat from the manual (Ctrl+F1, `Redtop Trod`), the route is GAME > NEW > MISSION, then the row, the briefing, Enter and LAUNCH. Training uses GAME > NEW > TRAINING and needs no cheat. In each mission the test holds throttle and fires weapon 1 every 3 s for 45 s. "Presents" counts frames shown in play (render state 1). "Fallbacks" counts polygons the GPU path declined, which is always 0 on Original. "Faults" counts `[fault]` lines in the runtime log. Every run below was still alive when the test stopped it.
@@ -10,7 +23,7 @@ Reproduce with:
 python tools/mission_run.py <output folder> --renderer hardware|original [--missions all|training|1-2,4-6]
 ```
 
-## Missions and training
+### Missions and training (2026-12-12)
 
 | Entry | Hardware 3D (Preview) | Original |
 |---|---|---|
@@ -43,7 +56,7 @@ python tools/mission_run.py <output folder> --renderer hardware|original [--miss
 
 **Pre-Briefing** (the first row of the mission list) plays the animated Union Intelligence Agency intro, then the 1-1 briefing. LAUNCH on that page does nothing, and no fault is logged. **This is by design, confirmed from the game's own data:** in the mission table (resource 6984) row 0 has a briefing (6985, 7231) but its mission-script column is 0, while rows 1-22 each name one (8744 ... 9263). The briefing loader, script 7258, arms the launch control (`run_list_item`, `SpriteMsg(7305, 18, 0)`) only when the selected row `G2141 > 0`, so row 0 never gets one. The row is the campaign's opening briefing, not a mission.
 
-## Missions played to a win
+## Missions played to a win (2026-12-12)
 
 Last run: 2026-12-12, Hardware 3D (Preview), build `build/native-ninja` (runtime MD5 `c4406f5ad2ae4ecd7258bf29615277e0`).
 
@@ -91,7 +104,7 @@ Missions this loop does not win, and why. None of these runs was a crash: each s
 
 Chapter 2 is therefore covered by play-to-load (the earlier section) but not by a win. Winning it needs real piloting, which cannot be scripted blind on a hidden desktop without a target position readout.
 
-## Save and load in chapter 3
+## Save and load in chapter 3 (2026-12-12)
 
 `claude-mwin-save3`: 3-1 was won (PdaMNum 13 -> 14), and the front end moved on to the 3-2 briefing. The run then used GAME > SAVE, slot 1, with the name `WIN 12`. The game wrote `Saves/SGNOME0.SAV` (576 bytes) and `SAVEGAME_0=WIN 12` in the INI. The save's first value, `G2119`, is 13: the 3-2 row. Script 6291 writes it, followed by every mission's objective marks.
 
@@ -105,7 +118,7 @@ python tools/mission_win.py <output> --missions 3-1 --play 150 --save
 python tools/mission_win.py <output2> --load <output>/12-3-1/profile
 ```
 
-## Front end
+## Front end (2026-12-12)
 
 | Screen | Result |
 |---|---|

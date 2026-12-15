@@ -37,7 +37,9 @@ the original is back.
    Original, the game's 640x480 picture (its software 3D included) is the background and your pictures are drawn
    over it at your screen's resolution; this switches on when the game starts with at least one picture in
    `Art\Replace` (add the first one, then restart; after that, changes show while you play).
-2. Open the **Mods** page. Every mod option is there, plus buttons that open the right folders.
+2. Open the **Mods** page. Every mod setting is there, and at the top of the page four buttons: **Mod browser**,
+   **Open the map editor**, **Script mods** and **Map mods (restore the game's maps)**. **Tools > Open the mods
+   folder** opens `GNome Data`.
 3. All mod folders live in **`GNome Data`**, next to `GNome.exe`:
 
 ```
@@ -49,8 +51,12 @@ GNome Data\
   Models\Replace\      your models
   Art\Export\          2D pictures the game drew (when "Export 2D art" is on)
   Art\Replace\         your 2D pictures
+  Models\Mods\         model mods (made with tools\gnome_models.py)
   Movies\              your movies
   Maps\Replace\        your map layouts (the map editor saves here)
+  Maps\<name>\         new multiplayer maps (and maps from the Mod browser)
+  Maps\Backups\        the map editor's History
+  Mods\<mod>\Scripts\  script mods (made with tools/gnome_script.py)
 ```
 
 ### How things are named
@@ -217,7 +223,7 @@ for every colour: `--id 2583,2585,2587` (each keeps its own colours where you di
 models have fewer parts; export and edit those separately if you want the change to show at a distance.
 
 **5. Play.** Open the LAB or start a mission. The log says
-`[model-mods] resource 2583 (type 7) from ...\2583.modl`. Mods > *Model mods* turns them all off
+`[model-mods] resource 2583 (type 7) from ...\2583.modl`. The *Model mods* setting on the Mods page turns them all off
 (`GNOME_MODEL_MODS=0`); delete a folder to remove one mod. Files are read each time the game loads a model, so
 going back to the LAB shows a new version.
 
@@ -358,9 +364,9 @@ Delete the `script_2133` lines and set `G2432 = 5` and every difficulty fights a
 says `[scriptmod] script 8737 replaced by mod 'All the mercs'`. `compile` alone checks a file, `list` shows what
 is installed, `remove "All the mercs"` deletes it and the game's own script runs again.
 
-**On and off.** Mods > *Script mods (missions and rules)* turns them all off; the **Script mods** window lists each
-mod with a tick box (an unticked mod gets a file named `disabled` in its folder). Nothing in the game's files
-changes.
+**On and off.** The *Script mods (missions and rules)* setting on the Mods page turns them all off. The
+**Script mods** button at the top of the Mods page opens a window that lists each mod with a tick box (an
+unticked mod gets a file named `disabled` in its folder). Nothing in the game's files changes.
 
 - Every copy in a **network game** runs its own scripts: all players need the same script mods.
 - `python tools/gnome_script.py selftest` decompiles and recompiles every script of your BIN and checks the bytes
@@ -375,8 +381,9 @@ units, ridges, river and road pieces, rocks, triggers) in one table of the game'
 **For players, [MAPS.md](MAPS.md) is the step-by-step guide** (with screenshots): open, edit, save, play,
 restore, make a new multiplayer map, play it with friends and share it. This section is the short reference.
 
-**Open.** Open `tools/map-editor/index.html` in Edge or Chrome (straight from disk, or wherever it is hosted:
-it is plain HTML and JavaScript, needs no server and contains no game data). Click **Open game files** and
+**Open.** In the launcher, **Open the map editor** at the top of the Mods page opens
+<https://carl-prewitt.com/gnome-map-editor/> in Edge or Chrome. Offline, open `tools/map-editor/index.html` from
+this repository instead (it is plain HTML and JavaScript, needs no server and contains no game data). Click **Open game files** and
 choose the `GNome Data` folder next to `GNome.exe`, or drop the folder on the page. Your files are read in the
 page and never uploaded. Firefox and Safari work too, read only: saving there downloads the file.
 
@@ -399,7 +406,8 @@ Firefox and Safari: a download to put there). Start the mission: the log says
 objects at once (`[maps] row 27 ... moved`); added objects and a changed object type appear when the mission
 next starts. Every save keeps the previous file in `Maps\Backups\<table>\` (the last 20, the editor's
 **History**). **Restore original** moves the mod there (after showing what goes), so the shipped map is back and
-your version can still be brought back. The launcher's **Tools > Map mods** lists every changed map and new map,
+your version can still be brought back. The launcher's **Map mods (restore the game's maps)** button, at the top of
+the Mods page, lists every changed map and new map,
 turns each on or off (a changed map becomes `.table.off`, a new map gets a `disabled` file) and restores one or all.
 At load the game checks a mod against the game's own table (same layout, at least as many rows, catalog rows that
 exist); one that fails is ignored and the log says why.
@@ -415,7 +423,8 @@ window at launch telling them to get it (if they launch anyway they see the base
   so a removed object stays as a skipped row and a new one is added at the end. Moving an object a script
   waits for (a target, a gate) changes where it is, not what the mission expects of it.
 - Row 1 is the player's unit; where the player starts and looks is set by the mission's script.
-- Mods > *Map mods* turns them all off. A folder under `Maps` holding a file named `disabled` is skipped.
+- The *Map mods* setting on the Mods page turns them all off. A folder under `Maps` holding a file named
+  `disabled` is skipped.
   In a network game every player needs the same map mods; nothing is moved live during one.
 - A map mod for a mission is one file; any folder under `Maps` works (a Mod browser `maps` mod installs into
   `Maps\<mod>`). Where two files are for the same mission, `Maps\Replace` wins, then folders in name order.
@@ -441,13 +450,21 @@ Players unzip it into `GNome Data` (next to `GNome.exe`) and say yes to merging 
 
 ### Sharing through the Mod browser
 
-Mods > **Mod browser** lists community mods from
+**Mod browser**, at the top of the Mods page, lists community mods from
 [`mods/index.json`](mods/index.json) in this repository and installs, updates or removes each in one click. To list
 yours:
 
-1. Zip it. A `textures`, `models` or `art` mod is the files themselves (one folder around them is fine); a
-   `movies` mod is the videos at the top of the zip; a `pack` is laid out like `GNome Data` (the tree above:
-   `Textures\Replace\...`, `Models\Replace\...`, `Art\Replace\...`, `Movies\...`).
+1. Zip it. What the zip holds depends on the entry's `kind`:
+   - `textures`, `models`, `art`, `model-mods`: the files themselves (one folder around them is fine). They go
+     into `Textures\Replace\<id>`, `Models\Replace\<id>`, `Art\Replace\<id>` or `Models\Mods\<id>`.
+   - `movies`: the videos, at the top of the zip. They go into `Movies`.
+   - `maps`: a map mod's `.table` (and its `.json`), or a new map's `map.json`, `map.table` and `thumbnail.png`.
+     They go into `Maps\<id>`. The map editor's **Share** makes this zip.
+   - `scripts`: the `.gns` files, with or without a `Scripts` folder around them. They go into
+     `Mods\<id>\Scripts`.
+   - `pack`: laid out like `GNome Data` (the tree above: `Textures\Replace\...`, `Models\Replace\...`,
+     `Models\Mods\...`, `Art\Replace\...`, `Movies\...`, `Maps\...`, `Mods\...`).
+   - `missions` installs into `Missions\<id>`, but this version of G-Nome does not load it yet.
 2. Attach the zip to a GitHub release (yours or a fork's) and note its SHA-256
    (PowerShell: `Get-FileHash my-pack.zip`).
 3. Open a pull request adding an entry to `mods/index.json`, like
@@ -456,8 +473,8 @@ yours:
    a new `version` or `sha256` shows as an update.
 
 The launcher refuses a download whose SHA-256 or size differs from the index, never writes outside the mod's own
-folder, records every file it installed in `GNome Data\Mods\installed.json` and removes exactly those. Another
-list can be used with Mods > *Mod index* (https, or a file on this PC).
+folder, records every file it installed in `GNome Data\Mods\installed.json` and removes exactly those. For
+testing, `GNOME_MOD_INDEX` (an https address, or a file on this PC) makes the launcher read another list.
 
 ---
 
@@ -490,7 +507,7 @@ what you need.
 
 ## Reference
 
-### Launcher options (Mods page)
+### Launcher settings and buttons (Mods page)
 
 | Option | Does | Switch |
 |---|---|---|
@@ -499,12 +516,15 @@ what you need.
 | Model packs | draws `Models\Replace` | `GNOME_MODEL_PACKS=0/1` |
 | Export models | writes `Models\Export` | `GNOME_MODEL_EXPORT=1` |
 | Model mods | loads `Models\Mods` (both renderers) | `GNOME_MODEL_MODS=0/1` |
+| Script mods (missions and rules) | runs `Mods\<mod>\Scripts` | `GNOME_SCRIPT_MODS=0/1` |
 | 2D art packs | draws `Art\Replace` | `GNOME_ART_PACKS=0/1` |
 | Export 2D art | writes `Art\Export` | `GNOME_ART_EXPORT=1` |
 | Movie mods | plays `Movies` | `GNOME_MOVIE_MODS=0/1` |
 | Map mods | uses `Maps` (the map editor's layouts) | `GNOME_MAP_MODS=0/1` |
-| Mod index | where Mod browser reads its list (empty: `mods/index.json` on GitHub) | `GNOME_MOD_INDEX=<url>` (launcher, tests) |
-| Mod browser | installs community mods | |
+| **Mod browser** (button) | installs, updates and removes community mods | |
+| **Open the map editor** (button) | opens the map editor in your browser | |
+| **Script mods** (button) | turns each script mod on or off | |
+| **Map mods (restore the game's maps)** (button) | turns each map on or off, restores the originals | |
 
 ### Keys
 
@@ -524,7 +544,9 @@ what you need.
 | `GNOME_USER_DATA=<folder>` | where `Textures`, `Models`, `Art` and `Movies` are (default: `GNome Data`) |
 | `GNOME_MAP_LIVE=0` | map mods only when a mission starts, never moved while it runs |
 | `GNOME_TRACE_MAPS=1` | logs every table loaded and where the player starts |
-| `GNOME_SCRIPT_MODS=0` | the game's own scripts only (launcher: Mods > Script mods) |
+| `GNOME_SCRIPT_MODS=0` | the game's own scripts only (launcher: the *Script mods (missions and rules)* setting) |
+| `GNOME_MAP_UNITS=0` | map mods without their sides and orders |
+| `GNOME_MOD_INDEX=<url>` | the Mod browser reads this list instead of `mods/index.json` on GitHub (tests) |
 
 ### How names are made
 

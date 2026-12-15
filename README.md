@@ -31,16 +31,23 @@
 - Hardware 3D draws in the same order as the original renderer, so ravines, hill edges and shadows look as they did in 1997 and buildings stay solid.
 - **60 or 120 fps** in missions and in multiplayer (the 1997 game ran at 30), with eject flights, hatch animations and AI aiming kept at their original speed.
 - Menus and still screens run at your monitor's refresh rate.
+- **New lighting (Preview, Hardware 3D, off by default)**: sun shadows, glow on fire and explosions, smooth per-pixel fog and contact shadows, each switched on separately on the launcher's *Graphics* page.
 
 **Built to be modded** ([the modding guide](MODDING.md))
 - **Textures**: export every texture you see as a PNG, repaint or upscale it, drop it in.
 - **3D models**: export every model as OBJ + textures for Blender, and replace it with your own, at any detail. It still moves, animates and is lit by the game.
 - **2D art**: export and replace menus, the cockpit, HUD panels and gauges at any resolution with soft edges, including **wide-screen cockpits and HUDs** that fill a 16:9 screen.
 - **Movies**: drop in an upscaled intro or story video at any resolution and frame rate.
+- **Maps**: a **[map editor in your browser](https://carl-prewitt.com/gnome-map-editor/)** with a picture gallery of every object. Change any mission or multiplayer map, choose its look (desert, ice, green or dark), give units a side and orders (guard, patrol, hunt, follow), or make **new multiplayer maps** that show up in the game's own map list. The game's own maps can always be restored. See [MAPS.md](MAPS.md).
+- **Scripts**: all 2,342 of the game's mission and rule scripts can be decompiled to readable text, changed and compiled back (`tools/gnome_script.py`).
+- **glTF models**: export the game's models to glTF for Blender and import your own back (`tools/gnome_models.py`, [MODEL_FORMATS](docs/MODEL_FORMATS.md)).
+- **Mod browser**: install, update and remove shared mods in one click from the launcher's *Mods* page; every download is checked against its published fingerprint.
 - Changes show up while the game runs; no restart.
 
 **Plays better**
 - **Smarter AI** (launcher *Gameplay* page, on by default): in multiplayer, AI players steer around terrain, lead their shots and stay in sync on every player's screen instead of driving into hills. In the campaign, only your AI partners get smarter: they follow your path (across bridges too) and aim better, while enemies play exactly as in 1997. Either can be switched back to the original AI.
+- **Photo mode (F7)**: freezes the mission and frees the camera: mouse to look, W/A/S/D and Q/E to fly, Z/X to zoom, F5 saves a PNG to `Pictures\G-Nome`.
+- **Kill-cam** (single player, launcher *Gameplay* page): when your unit is destroyed, the last seconds replay from behind your killer or circling your unit. Space skips it.
 - **Health readout on foot**: when you leave your HAWC, the pilot's health shows in the helmet view (it turns red at 25%).
 - Fixes for things the 1997 game got wrong: a pilot ejected into a ridge or a unit stuck in a wall is freed; recentering (Space) lands exactly on centre and turns auto-tracking off; IFF codes show from the start of a mission.
 - Xbox-style controller support, with optional inverted aim.
@@ -50,9 +57,13 @@
 - Saves, settings and logs live in a `GNome Data` folder next to `GNome.exe`, so the whole thing can sit on any drive or be backed up in one go. The launcher's **Save folder** setting can put your saves, their names and your campaign progress anywhere instead, such as a OneDrive or Dropbox folder to share them between PCs.
 
 **Multiplayer is back**
-- The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Two players on two PCs have played over the internet through Tailscale, and three players on one PC have been tested.
+- The game's TCP/IP multiplayer works again: host, join, the lobby (team, race, vehicle) and launching into a match. Three and four players on separate PCs have played over the internet, with AI players.
 - **In-match scoreboard**: hold **F6** to see every pilot's kills and deaths, and the frag limit. The 1997 game only showed scores after the match.
 - **Kill messages for AI kills** ("AI killed Bob"), a **King of the Hill countdown** ("Team 1 holds the Citadel - 0:42"; the original showed nothing until someone won), and frag limits from 1 to 20.
+- **Four new game modes**, picked by clicking the *Deathmatch* arrow again on the setup screen: **Hijack** (steal an enemy HAWC and hold it), **Pilots only** (no HAWCs, on-foot battles), **Last pilot standing** (limited lives and a shrinking zone) and **Hold the beacon** (stand at the beacon to score). Players on older versions can still join; they play plain deathmatch.
+- **Co-op campaign (experimental)**: two players play the story missions together. The host picks the mission on the launcher's *Multiplayer* page (*Co-op campaign*, off by default); the joiner gets their own pilot and HAWC, enemies and objectives are shared, and a win unlocks the next mission. Tested with two players.
+- **Spectator camera (F8)**: watch the match. Space follows the next player, Backspace flies free, Tab shows the scoreboard.
+- **Public game list**: tick *Multiplayer > List my game publicly* when hosting, and anyone can find and join it from *Tools > Browse public games*, with an optional password.
 - Fixes to the original lobby: a joiner can always pick a team in co-op and team games.
 - The dead "MPath MPlayer" service (Mplayer.com, closed in 2001) is hidden.
 - **Online play by code**: the host gets a 6-letter code, friends type it in the launcher, and that's it. No port forwarding, no VPN, no accounts, and it works on Starlink and phone internet. The game's traffic goes through G-Nome's own free relay on Cloudflare.
@@ -91,7 +102,16 @@
   <img src="docs/screenshots/companion-multiplayer.jpg" width="49%" alt="Companion launcher, Multiplayer page">
 </p>
 
-**New in 0.1.18 to 0.1.21**
+**New in 0.1.23: maps and mods**
+
+| | |
+|---|---|
+| ![The map editor's object gallery with Hell on Ice open](docs/screenshots/maps/editor-gallery.jpg) | ![Frozen Arena, a map made in the editor, in the game's network map list](docs/screenshots/maps/mp-host-map-list.jpg) |
+| *The map editor: every object with a picture and a readable name* | *A new map made in the editor, in the game's own map list* |
+| ![The editor's What it does panel: side, orders and a patrol route](docs/screenshots/maps/editor-unit-orders.jpg) | ![A desert mission played with the ice look](docs/screenshots/maps/game-look-ice.jpg) |
+| *Give any unit a side and orders, with patrol routes* | *Change a map's look: the desert mission 1-1 in ice* |
+
+**New in 0.1.18 to 0.1.22**
 
 | | |
 |---|---|
@@ -118,6 +138,8 @@ Every screenshot is a real capture of the running game or launcher (Hardware 3D)
 | LAN multiplayer, 2-3 players on one PC | **Works**: lobby, launch, players see each other, weapon fire replicates, AI players |
 | Multiplayer between PCs over the internet | **Works**: three and four players in co-op and deathmatch with AI, played on stream (December 2026); online play by code also tested through the live relay |
 | Deathmatch damage, kills, score screen | **Works**, with an in-match scoreboard (F6); more testing with 5-8 players welcome |
+| Map editor, map and script mods | **Works**: edited and new maps tested in missions and two-player network games |
+| Co-op campaign | **Experimental**: all 22 missions tested with two players on one PC; not yet with three, or between PCs |
 | Clean-machine testing | **Not done yet** |
 | Public download | **Beta**: [GNome.exe](https://github.com/rages4calm/g-nome-recomp/releases/latest), sets itself up from your own CD |
 
@@ -147,7 +169,7 @@ Something broke? In the launcher open **Tools > Make a bug report**, then [open 
 - **Playing in a window or on another monitor.** *Display > Keep playing when you click away* keeps the game running, with its music, when you click elsewhere. It is on for new installs from 0.1.14; turn it off to pause and go quiet like the 1997 game.
 - **Wide screens.** *Display > Wide screens*: the original 4:3 picture with bars, *Stretch to fill*, or *True widescreen*, which shows more of the world at the sides (and above and below the cockpit at the sides) with the 4:3 cockpit and HUD in the middle. True widescreen needs *Graphics > 3D renderer > Hardware 3D*; targeting and the HUD work exactly as in 4:3.
 - **Mods.** Textures, 3D models, 2D art and movies: see [MODDING.md](MODDING.md).
-- **Maps.** Change any mission or multiplayer map, or make a new multiplayer map, play it with friends and share it: **[open the map editor in your browser](https://carl-prewitt.com/gnome-map-editor/)** (nothing to install; [5-minute tutorial](https://carl-prewitt.com/gnome-map-editor/guide.html)), and see [MAPS.md](MAPS.md). The same editor is in `tools/map-editor` for offline use. The launcher's *Mods* page has every option, and *Tools* opens the mods folder and the guide.
+- **Maps.** Change any mission or multiplayer map, or make a new multiplayer map, play it with friends and share it: **[open the map editor in your browser](https://carl-prewitt.com/gnome-map-editor/)** (Edge or Chrome, nothing to install; [5-minute tutorial](https://carl-prewitt.com/gnome-map-editor/guide.html)), and see [MAPS.md](MAPS.md). The page only hosts the tool: it reads the maps from your own G-Nome folder and uploads nothing. The same editor is in `tools/map-editor` for offline use. The launcher's *Mods* page opens the editor, the Mod browser and *Map mods* (turn maps on or off, or restore the originals).
 - **Updates.** From 0.1.3 on, the launcher checks GitHub when it opens and offers new versions. An update replaces `GNome.exe` where it is (checked against GitHub's published SHA-256 first) and leaves `GNome Data` alone. *Tools > Check for updates* checks on demand.
 - **It's a beta.** Expect bugs, and please report them.
 
@@ -171,6 +193,7 @@ For developers. You need Windows, an image of your own CD in `G-Nome Disc Dump/`
 | Space | Center torso (turns auto-track off) | Backspace | Eject |
 | F1 / F2 | Network chat | Esc | Leave the mission |
 | F11 | Fullscreen | F6 (hold) | Scoreboard in a network game |
+| F7 | Photo mode (F5 saves a picture) | F8 | Spectator camera in a network game |
 
 **MechWarrior-style controls** (launcher: *Controls > MechWarrior-style mouse and WASD*, off by default), like MechWarrior Online and MechWarrior 5: the mouse twists the torso and aims, W/S throttle, A/D turn, left and right mouse buttons fire weapons 1 and 2. Auto-Tracking, Auto-Pilot and Next Waypoint move from W, A, S to T, G, N; every other key stays. The pointer is held in the game during a mission and let go in menus or when you switch windows. *Mouse sensitivity* (1-20) and *Invert mouse aim* are on the same page.
 

@@ -58,7 +58,10 @@ void gnome_timertrace_tick(void) {
     { extern void gnome_koth_tick(void); gnome_koth_tick(); }   /* killfeed.c: King of the Hill hold timer */
     { extern void gnome_scoreboard_tick(void); gnome_scoreboard_tick(); }   /* killfeed.c: scoreboard while F6 is held */
     { extern void gnome_pilothud_tick(void); gnome_pilothud_tick(); }   /* pilothud.c: health of the pilot on foot */
+    { extern void gnome_spectate_board_tick(void); gnome_spectate_board_tick(); }   /* killfeed.c: the spectator's scoreboard (freecam.c) */
     { extern void gnome_modes_tick(void); gnome_modes_tick(); }   /* modes.c: multiplayer game modes */
+    { extern void gnome_gamelist_tick(void); gnome_gamelist_tick(); }   /* gamelist.c: the public game list */
+    { extern void gnome_replay_tick(void); gnome_replay_tick(); }   /* replay.c: kill-cam */
     if (on < 0) { const char *e = getenv("GNOME_TRACE_TIMERS"); on = e ? (atoi(e) ? 2 : 0) : 1; }
     if (!on) return;
     int16_t state = (int16_t)MEM16(0x1013CF40u);
@@ -119,8 +122,11 @@ static uint32_t seen_unit[32], seen_owner[32], killed[8]; static DWORD seen_at[3
 static void test_getprop(void) {
     uint32_t unit = MEM32(g_esp + 8), prop = MEM32(g_esp + 12);
     sub_1011271E();
-    if (prop == 77 && g_eax && gnome_test_env("GNOME_TEST_KILL")) {
-        for (int i = 0; i < 32; i++) if (seen_unit[i] == unit || !seen_unit[i]) { seen_unit[i] = unit; seen_owner[i] = g_eax; seen_at[i] = timeGetTime(); break; }
+    if (prop == 77 && g_eax && g_eax != 0xFFFFFFFFu && gnome_test_env("GNOME_TEST_KILL")) {   /* -1 = no player (AI units) */
+        int slot = -1, oldest = 0;
+        for (int i = 0; i < 32 && slot < 0; i++) if (seen_unit[i] == unit || !seen_unit[i]) slot = i;
+        if (slot < 0) { for (int i = 1; i < 32; i++) if (seen_at[i] < seen_at[oldest]) oldest = i; slot = oldest; }   /* full: reuse the oldest */
+        seen_unit[slot] = unit; seen_owner[slot] = g_eax; seen_at[slot] = timeGetTime();
     }
 }
 /* GNOME_TRACE_PROP=n: log RENDER GetProperty(player's unit, n) results the first 20 times and whenever they change. */
@@ -228,6 +234,7 @@ void gnome_exec_script(void) {
             last_sid = sid; last_unit = unit;
         }
     }
+    { extern void gnome_scriptmod_enter(uint32_t); gnome_scriptmod_enter(sid); }   /* scriptmod.c: mods' scripts */
     { extern void gnome_mapmod_enter(uint32_t); gnome_mapmod_enter(sid); }       /* mapmod.c: new network maps (before coop.c, which may take G2118) */
     /* coop.c: co-op campaign. A joiner skips the mission-ending scripts the host decides (ExecScript is
        stdcall: pop the return address and the id, return 1 as a script that ran). */
@@ -235,6 +242,7 @@ void gnome_exec_script(void) {
     { extern void gnome_fraglimit_enter(uint32_t); gnome_fraglimit_enter(sid); }   /* fraglimit.c: frag limit 1..20 */
     { extern uint32_t gnome_modes_enter(uint32_t); uint32_t sub = gnome_modes_enter(sid); if (sub) MEM32(g_esp + 4) = sub; }   /* modes.c: may run another script instead */
     int kill = gnome_killfeed_enter(sid);
+    { extern void gnome_replay_script(uint32_t); gnome_replay_script(sid); }   /* replay.c: who hit the player, the player's death */
     /* Network lobby, joiner's TEAM column (a 1997 script bug). Lobby setup 7711 picks the team mode
        from this copy's own G1982 (deathmatch) / G1983 (team play): both -> 5 values, deathmatch
        alone -> G2353 = 0 (no TEAM column, no click region for the team cell, registered once by

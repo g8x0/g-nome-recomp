@@ -1,11 +1,10 @@
-# Hardware 3D preview
+# Hardware 3D
 
-Open **GNome-HardwarePreview.exe**. In **Graphics**, choose **Hardware 3D (Preview)**, keep **Anisotropic 16x** and **4x MSAA**, apply settings, then Play.
+The separate preview executable (`GNome-HardwarePreview.exe`) is gone. Hardware 3D is now part of the normal
+game: in the launcher, **Graphics > 3D renderer > Hardware 3D (Preview)**, in `GNome.exe`. It draws the world on
+your graphics card at full resolution, with filtered textures and smooth edges; the Graphics page also has its
+texture filtering, edge smoothing and the Preview effects (sun shadows, glow, smooth fog, contact shadows).
+**Original** stays the default and the fallback.
 
-The single executable includes the native runtime, game data and music. No importing files, disc mounting, compiler or DirectPlay setup is required. First launch prepares its runtime cache automatically. Saves/settings remain separate under LocalAppData/GNomeStatic.
-
-This preview renders original world geometry on the GPU at the output resolution, with filtered textures and smoother polygon edges. Original cockpit/HUD/gameplay logic remain. Original is available as the renderer fallback. The separate GNome.exe baseline is preserved.
-
-Focused mission1, controls/fullscreen/pause, save/load and copied-package tests passed on an RTX5070. Broader campaign/combat/vehicle/on-foot and clean-machine checks are still outstanding. No public release has been published.
-
-Share image: [GPU gameplay](Progress/GNome-hardware3D-experimental-1080p.png). Developer state: [handoff](HANDOFF.md), [AI takeover](NEXT_AI_MESSAGE.md).
+See the [README](README.md) for what it does and how to report a problem. Mission coverage on both renderers is
+in [COVERAGE.md](COVERAGE.md).

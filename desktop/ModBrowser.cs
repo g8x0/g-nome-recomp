@@ -5,9 +5,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-/// <summary>Mods > Mod browser: community texture packs, models, 2D art, movies (and, later, missions and maps)
-/// listed by a JSON index (format: mods/index.schema.json in the repo; default: mods/index.json on GitHub,
-/// Mods > Mod index to use another). Each entry points at one zip, usually a GitHub release asset, with its
+/// <summary>Mods > Mod browser: community texture packs, models, model mods, 2D art, movies, maps and script mods
+/// (and, later, missions) listed by a JSON index (format: mods/index.schema.json in the repo; default: mods/index.json
+/// on GitHub, GNOME_MOD_INDEX for tests). Each entry points at one zip, usually a GitHub release asset, with its
 /// SHA-256. Install downloads it (resuming a broken download), checks the SHA-256 and size, and unpacks it into
 /// the folder the game reads for that kind, in a folder of its own named after the mod. Every installed file is
 /// recorded in GNome Data\Mods\installed.json, so Update replaces exactly those files and Remove deletes them,
@@ -35,12 +35,12 @@ internal static class ModBrowser
     internal static readonly Dictionary<string, string> Kinds = new(StringComparer.OrdinalIgnoreCase)
     {
         ["textures"] = @"Textures\Replace", ["models"] = @"Models\Replace", ["art"] = @"Art\Replace", ["movies"] = "Movies",
-        ["missions"] = "Missions", ["maps"] = "Maps", ["pack"] = "",
+        ["missions"] = "Missions", ["maps"] = "Maps", ["scripts"] = "Mods", ["model-mods"] = @"Models\Mods", ["pack"] = "",
     };
-    static readonly string[] PackRoots = { @"Textures\Replace\", @"Models\Replace\", @"Art\Replace\", @"Movies\", @"Missions\", @"Maps\" };
-    /// <summary>Kinds the game loads today. Missions and maps install (so a mod can be ready for the release that reads
+    static readonly string[] PackRoots = { @"Textures\Replace\", @"Models\Replace\", @"Art\Replace\", @"Movies\", @"Missions\", @"Maps\", @"Mods\", @"Models\Mods\" };
+    /// <summary>Kinds the game loads today. Missions install (so a mod can be ready for the release that reads
     /// them) but the browser says the game does not use them yet.</summary>
-    internal static bool GameUses(string kind) => kind is not ("missions" or "maps");
+    internal static bool GameUses(string kind) => kind is not "missions";
 
     internal static string IndexUrl(string? setting) =>
         Environment.GetEnvironmentVariable("GNOME_MOD_INDEX") is { Length: > 0 } test ? test : string.IsNullOrWhiteSpace(setting) ? DefaultIndex : setting.Trim();
@@ -208,8 +208,9 @@ internal static class ModBrowser
         string Destination(string name) => kind switch
         {
             "pack" => PackRoots.Any(r => name.StartsWith(r, StringComparison.OrdinalIgnoreCase)) ? name
-                : throw new InvalidDataException($"{mod.Name}: a pack may only hold Textures\\Replace, Models\\Replace, Art\\Replace and Movies folders ({name})."),
+                : throw new InvalidDataException($"{mod.Name}: a pack may only hold Textures\\Replace, Models\\Replace, Models\\Mods, Art\\Replace, Movies, Maps and Mods folders ({name})."),
             "movies" => name.Contains('\\') ? throw new InvalidDataException(mod.Name + ": movies go straight into Movies, not in folders.") : Path.Combine("Movies", name),
+            "scripts" => Path.Combine("Mods", mod.Id, name.StartsWith(@"Scripts\", StringComparison.OrdinalIgnoreCase) ? name : Path.Combine("Scripts", name)),   /* Mods\<mod>\Scripts\<id>.gns */
             _ => Path.Combine(Kinds[kind], mod.Id, name),
         };
         var plan = entries.Zip(names, (entry, name) => (entry, relative: Destination(name))).Where(p => !p.relative.EndsWith(".DS_Store")).ToList();
@@ -381,7 +382,7 @@ internal sealed class ModBrowserForm : Form
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or JsonException or OperationCanceledException or UnauthorizedAccessException)
         {
             mods = Array.Empty<ModBrowser.ModEntry>();
-            status.Text = "Could not read the mod list: " + error.Message + (error is OperationCanceledException ? " (no answer in 30 s)" : "") + "\nInstalled mods still work. Check your connection, or Mods > Mod index.";
+            status.Text = "Could not read the mod list: " + error.Message + (error is OperationCanceledException ? " (no answer in 30 s)" : "") + "\nInstalled mods still work. Check your connection and press Refresh.";
         }
         Fill();
     }
