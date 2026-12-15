@@ -10,6 +10,7 @@
 <p align="center">
   <b><a href="https://github.com/rages4calm/g-nome-recomp/releases/latest">Download</a></b> ·
   <a href="#getting-started">Getting started</a> ·
+  <a href="https://www.youtube.com/watch?v=Ne-QahQxoAA">Video guide</a> ·
   <a href="#whats-new">What's new</a> ·
   <a href="#every-feature-and-where-to-find-it">All features</a> ·
   <a href="MODDING.md">Modding guide</a> ·
@@ -24,6 +25,10 @@
 **No game files are included**, here or in the download. You need your own copy of the original G-Nome CD; the download copies the game from it the first time it runs. G-Nome is © 7th Level; this project is not affiliated with or endorsed by its rights holders.
 
 ## Getting started
+
+<a href="https://www.youtube.com/watch?v=Ne-QahQxoAA"><img src="https://i.ytimg.com/vi/Ne-QahQxoAA/hqdefault.jpg" width="320" align="right" alt="G-Nome Recompiled: Overview and Setup Trailer, a video by DarkShadowRage"></a>
+
+**Prefer to watch?** DarkShadowRage made a [video tour and setup guide](https://www.youtube.com/watch?v=Ne-QahQxoAA) (*G-Nome Recompiled: Overview & Setup Trailer*).
 
 **You need your own G-Nome CD** (the original 1997 US English disc, or a BIN/CUE dump of it).
 
@@ -229,7 +234,7 @@ Start with [HANDOFF.md](HANDOFF.md) for the current state and how to reproduce e
 
 ## Credits
 
-- **[DarkShadowRage](https://www.youtube.com/user/DarkShadowRage2)**: the reason this project exists. He asked for G-Nome to be brought back, supplied the game manual scans, reference card and launcher art, and kept the feedback coming. He also streams on [Twitch](https://www.twitch.tv/darkshadowrage), so go say hi.
+- **[DarkShadowRage](https://www.youtube.com/user/DarkShadowRage2)**: the reason this project exists. He asked for G-Nome to be brought back, supplied the game manual scans, reference card and launcher art, and kept the feedback coming. He also streams on [Twitch](https://www.twitch.tv/darkshadowrage), so go say hi. He also made the [overview and setup video](https://www.youtube.com/watch?v=Ne-QahQxoAA).
 - **7th Level**: for making G-Nome in 1997.
 - **[pcrecomp](https://github.com/sp00nznet/pcrecomp)** by sp00nznet and contributors: the static recompilation toolkit this is built on.
 - **[Companion launcher](https://github.com/rages4calm/companion-launcher)**: the launcher shell.
