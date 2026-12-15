@@ -16,17 +16,49 @@ Everything works the same way: **export** what the game draws, **edit** it at an
 Nothing is changed in the game's files. Delete a file from `Replace` (or turn its pack off in the launcher) and
 the original is back.
 
+- [Quick start: your first mod in 5 minutes](#quick-start-your-first-mod-in-5-minutes)
 - [Before you start](#before-you-start)
 - [Textures](#textures)
 - [Models](#models)
 - [2D art: menus, cockpit, HUD](#2d-art-menus-cockpit-hud)
-- [Wide-screen cockpits and HUDs](#wide-screen-cockpits-and-huds)
+- [Wide-screen menus, cockpits and HUDs](#wide-screen-menus-cockpits-and-huds)
 - [Movies](#movies)
 - [Scripts: missions and rules](#scripts-missions-and-rules)
 - [Maps: the map editor](#maps-the-map-editor)
 - [Making and sharing a pack](#making-and-sharing-a-pack)
 - [Troubleshooting](#troubleshooting)
-- [Reference: folders, names, switches](#reference)
+- [Reference: folders, names, tools, switches](#reference)
+
+---
+
+## Quick start: your first mod in 5 minutes
+
+This replaces the main menu's frame with your own picture. Every other kind of mod works the same way:
+**export, edit, drop in.**
+
+1. In the launcher open the **Mods** page, tick **Export 2D art**, click **Apply settings**, press **Play**.
+2. Wait for the main menu (GAME, NETWORK, LAB, OPTIONS, EXIT), then quit the game.
+3. **Tools > Open the mods folder**, then open `Art\Export`. The menu frame is the 640x480 picture that looks
+   like the menu: `F8CDC884AECA570F_640x480.png` on the English CD. (`art.csv` in the same folder lists every
+   picture with its size and where it was drawn.)
+4. Open it in any paint program, make it bigger (for example 1920x1440, keep the 4:3 shape), paint on it, and
+   save it as a PNG into `Art\Replace`. **The file name must start with the same 16 digits**; after that, name
+   it as you like: `F8CDC884AECA570F my menu.png`.
+5. Press **Play**. Your menu is there. With the game open, save again and it updates within a second.
+
+Turn **Export 2D art** off again when you have what you need.
+
+**Not working?** Run the checker; it says, file by file, what the game will do with your pictures:
+
+```
+python tools/gnome_art.py check --user-data "D:\Games\G-Nome\GNome Data"
+```
+
+The `tools` folder is in this repository (**Code > Download ZIP** on GitHub, unzip anywhere). It needs
+[Python 3](https://www.python.org/downloads/) and, for `gnome_art.py`, `pip install pillow`. Point
+`--user-data` at the `GNome Data` folder next to your `GNome.exe`.
+
+**Next:** a wide-screen menu, see [Wide-screen menus, cockpits and HUDs](#wide-screen-menus-cockpits-and-huds).
 
 ---
 
@@ -37,8 +69,9 @@ the original is back.
    Original, the game's 640x480 picture (its software 3D included) is the background and your pictures are drawn
    over it at your screen's resolution; this switches on when the game starts with at least one picture in
    `Art\Replace` (add the first one, then restart; after that, changes show while you play).
-2. Open the **Mods** page. Every mod setting is there, and at the top of the page four buttons: **Mod browser**,
-   **Open the map editor**, **Script mods** and **Map mods (restore the game's maps)**. **Tools > Open the mods
+2. Open the **Mods** page. Every mod setting is there, and at the top of the page six buttons: **Open the modding guide**
+   (this page), **Mod browser**, **Open the map editor**, **Script mods**, **Map mods (restore the game's maps)**
+   and **How to make maps**. **Tools > Open the mods
    folder** opens `GNome Data`.
 3. All mod folders live in **`GNome Data`**, next to `GNome.exe`:
 
@@ -269,13 +302,62 @@ How it is drawn:
   canopy window), whatever is behind it shows, in the original and in yours.
 - Your picture only shows where the original drew something. Painting outside the original's shape has no
   effect, except for wide-screen extensions (next section).
+- **A screen is made of pieces, and you replace each piece.** The menu frame is one picture; the buttons, the
+  lit side panels and their labels (HOST, JOIN...) are others, drawn over it at fixed places. Replacing the
+  frame does not replace them: if your frame moves things around, the game's original pieces still appear at
+  their old places, on top of your art. Repaint each piece too (they are all in `Art\Export` and `art.csv`), or
+  keep your frame's layout where the original's is. `gnome_art.py wide` draws every piece's place for you.
 
 ---
 
-## Wide-screen cockpits and HUDs
+## Wide-screen menus, cockpits and HUDs
 
-With **Display > Wide screens > True widescreen**, missions fill a 16:9 (or wider) screen: you see more of
-the world at the sides, and the 4:3 cockpit sits in the middle. A 2D replacement can fill the sides too.
+The game has no wide-screen art of its own: every screen is 4:3. With **Display > Wide screens > True
+widescreen** (and **Graphics > 3D renderer > Hardware 3D**) the screen around it is yours: a 2D replacement that
+is wider than the original fills the sides, in **menus** and in **missions** (where you also see more of the
+world at the sides).
+
+### The easy way: a ready-made canvas
+
+1. Turn on **Mods > Export 2D art** and visit the screens you want (the menus, a mission). Quit the game.
+2. Run:
+
+   ```
+   python tools/gnome_art.py wide --user-data "D:\Games\G-Nome\GNome Data"
+   ```
+
+   (`--scale 3` is the default: 1440 pixels high. `--aspect 21:9` for ultra-wide.) For every full-screen picture
+   it writes three files to `Art\Templates`:
+
+   | File | What it is |
+   |---|---|
+   | `<name> canvas 2560x1440.png` | **paint on this**: the original, scaled up, in the middle; the sides are empty |
+   | `<name> guide 2560x1440.png` | the same size: **yellow** = the game's 4:3 screen, **green** = every piece the game draws on top (buttons, lights, gauges: they stay where they are, and that is where players click) |
+   | `<name> pieces.txt` | the numbered pieces: their names, sizes and places, to repaint them too |
+
+3. Paint the sides as you like. In the middle, keep everything inside the green boxes where it is.
+4. Save the canvas into `Art\Replace` (keep the 16 digits at the start of the name).
+5. Play with **True widescreen** on. `python tools/gnome_art.py check` tells you what it will cover.
+
+![The guide for the main menu: the 4:3 screen in yellow, the game's pieces in green, the sides free](docs/screenshots/modding/wide-menu-guide.jpg)
+
+### Why the layout in the middle has to stay
+
+The game knows nothing about your art. It still draws its own pieces (each button, each lit panel and its
+label) at their 1997 places, and the mouse clicks land there. A frame that moves the columns outwards or
+widens the inner screen looks right until the game draws its buttons on top of it. Two ways to get the look you
+want:
+
+- **Keep the layout, change the style.** Repaint the frame and each piece in HD, in the same places, and add
+  anything at the sides.
+- **Hide a piece.** A fully transparent replacement for a piece makes it disappear, and your frame shows
+  there instead. Pieces that animate (the shimmering blue side panels) are one picture per frame: hide every
+  one listed at that place in `pieces.txt`. Only hide decoration: a hidden button is still clicked in the same
+  place, so if your frame paints its own buttons, paint them over the game's.
+
+Moving buttons, or where they are clicked, is not possible.
+
+### The rule for sizes
 
 **The rule:** a replacement is drawn at the original's **height**. If it is **wider than the original's shape**,
 the extra width is added **to both sides equally**.
@@ -304,7 +386,9 @@ on top.
 - *True widescreen*: the extension is drawn into the sides.
 - *Original 4:3*: the extension is cut off at the 4:3 picture's edges, so the same pack works for everyone.
 - *Stretch to fill*: the whole 4:3 picture, yours included, is stretched; the extension is cut off.
-- Menus are always 4:3.
+- *Original* renderer: always 4:3 (the extension is cut off).
+- **Menus** are drawn wide only while a wide picture is on screen; a menu without one stays 4:3, as in 1997.
+- During the short fade between two menu screens the original 4:3 picture shows (see 2D art above).
 
 ---
 
@@ -480,7 +564,8 @@ testing, `GNOME_MOD_INDEX` (an https address, or a file on this PC) makes the la
 
 ## Troubleshooting
 
-**Nothing changes.**
+**Nothing changes.** First run `python tools/gnome_art.py check` (2D art): it lists every picture in
+`Art\Replace`, whether its name is right and what it will cover.
 - Textures and models: is **Graphics > 3D renderer** set to **Hardware 3D**?
 - 2D art on the Original renderer: was a picture already in `Art\Replace` when the game started?
 - Is the pack option on in **Mods**?
@@ -490,6 +575,17 @@ testing, `GNOME_MOD_INDEX` (an https address, or a file on this PC) makes the la
   `[texmod] packs on: 12 replacement textures`, `[models] packs on: 3 replacement models`,
   `[art] packs on: 5 replacement pictures`. The first time one is used it says
   `replaced by <your file>`, or `could not load` and why.
+
+**My picture loads, but the original menu (buttons, panels) shows on top of it.** That is by design: your
+picture replaces one piece, and the game draws its other pieces over it at their places. Repaint those pieces too,
+or keep your layout where the original's is. See
+[Why the layout in the middle has to stay](#why-the-layout-in-the-middle-has-to-stay).
+
+**My wide picture is cut to 4:3.** Set **Display > Wide screens > True widescreen** and **Graphics > 3D renderer
+> Hardware 3D**, and play in a 16:9 window or fullscreen (F11). A 4:3 window has no sides to fill.
+
+**My picture is squeezed.** It is narrower than the original's shape. `gnome_art.py check` says so; keep the
+original's width:height, or make it wider.
 
 **My model is in the wrong place, sideways or mirrored.** Export from Blender with the same axis settings you
 imported with (Forward -Z, Up Y), and don't move, rotate or apply transforms to the original's position.
@@ -525,6 +621,20 @@ what you need.
 | **Open the map editor** (button) | opens the map editor in your browser | |
 | **Script mods** (button) | turns each script mod on or off | |
 | **Map mods (restore the game's maps)** (button) | turns each map on or off, restores the originals | |
+| **How to make maps** (button) | opens [MAPS.md](MAPS.md) | |
+| **Open the modding guide** (button) | opens this guide | |
+
+### Tools
+
+All in this repository's `tools` folder; Python 3. Each prints its help with `-h`.
+
+| Tool | Does |
+|---|---|
+| `gnome_art.py wide` | wide-screen canvases, guides and piece lists for every exported full-screen picture (needs `pip install pillow`) |
+| `gnome_art.py check` | what the game will do with each picture in `Art\Replace` |
+| `gnome_script.py` | decompile, compile and install mission and rule scripts ([Scripts](#scripts-missions-and-rules)) |
+| `gnome_models.py` | glTF export and import of the game's models ([Model mods](#model-mods-change-the-games-own-models-gltf-and-blender)) |
+| `map-editor/index.html` | the map editor for offline use (the same as the [hosted one](https://carl-prewitt.com/gnome-map-editor/)) |
 
 ### Keys
 

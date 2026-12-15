@@ -179,7 +179,10 @@ static int WINAPI game_metrics(int which) {
     if(which==SM_CYSCREEN||which==SM_CYVIRTUALSCREEN)return 480;
     return GetSystemMetrics(which);
 }
+static int gdi_screen_x,gdi_screen_y;   /* artmod.c: where the game drew its 640x480 screen into the GDI frame */
+void gnome_art_offset(int x,int y);
 static void show_bitmap(HWND hwnd,const void *px,int w,int h,int bpp,int pitch,const RGBQUAD *pal,int topdown) {
+    if(w==640&&h==480)gnome_art_offset(gdi_screen_x,gdi_screen_y);
     static uint32_t *rgb;static size_t capacity;
     if(!px||w<1||h<1||w>8192||h>8192)return;
     if(capacity<(size_t)w*h){capacity=(size_t)w*h;rgb=realloc(rgb,capacity*4);if(!rgb)abort();}
@@ -382,6 +385,7 @@ static int WINAPI game_setdib(HDC dc,int x,int y,DWORD w,DWORD h,int sx,int sy,U
     }
     if(blittrace())blittrace_dib("setdib",dc,x,y,(int)w,(int)h,sx,sy,bits,info,usage);
     if(getenv("GNOME_NATIVE_PROBE")&&(dib_calls++<12||dib_calls%60==0)){POINT vo={0},wo={0};GetViewportOrgEx(dc,&vo);GetWindowOrgEx(dc,&wo);fprintf(stderr,"[setdib] hwnd=%p dc=%p input=%ldx%ld bpp=%u dst=%d,%d region=%lux%lu src=%d,%d start=%u lines=%u usage=%u origins=%ld,%ld/%ld,%ld bits=%p\n",hwnd,dc,info?info->bmiHeader.biWidth:0,info?info->bmiHeader.biHeight:0,info?info->bmiHeader.biBitCount:0,x,y,w,h,sx,sy,start,lines,usage,vo.x,vo.y,wo.x,wo.y,bits);}
+    if(hwnd&&w==640&&h==480){POINT vo={0},wo={0};GetViewportOrgEx(dc,&vo);GetWindowOrgEx(dc,&wo);gdi_screen_x=x-wo.x+vo.x;gdi_screen_y=y-wo.y+vo.y;}   /* where the game's whole screen lands (1,1 for menus) */
     if(hwnd&&!in_present&&info&&bits){in_present=1;HDC target=composition(dc);int result=SetDIBitsToDevice(target,x,y,w,h,sx,sy,start,lines,bits,info,usage);
         if(usage==DIB_PAL_COLORS)palette_indices(target,x,y,(int)w,(int)h,sx,sy,0,0,start,lines,bits,info,0);else fixed_colours(target,x,y,(int)w,(int)h);
         show_composition(hwnd);in_present=0;return result;}
@@ -546,7 +550,7 @@ static void show_primary(void) {
     if(in_present)return;in_present=1;
     const uint8_t *px;const uint32_t *pal;int w,h,pitch,bpp;unsigned seq;
     if(hle_dd_frame(&px,&w,&h,&pitch,&bpp,&pal,&seq)) {
-        frame_from_gdi=0;
+        frame_from_gdi=0;gnome_art_offset(0,0);
         for(int i=0;i<256;i++){uint32_t c=pal?pal[i]:0;frame_palette[i]=((c&255)<<16)|(c&0xFF00)|((c>>16)&255);}
         present_frame f={px,w,h,bpp,pitch,frame_palette,4,3};
         if(!game_window)EnumWindows(find_window,0);

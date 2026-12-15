@@ -78,6 +78,8 @@ void gnome_widescreen_game_window(uint32_t camera, uint32_t *w, uint32_t *h) {
     if (camera == wide_camera && widened && *w == widened && *h == widened_y) { *w = original; *h = original_y; }
 }
 float gnome_widescreen_k(void) { return scene_k; }
+/* Menus: as wide as a mission would be now (1 when True widescreen is off or the window is 4:3). */
+float gnome_widescreen_menu_k(void) { return allowed(); }
 float gnome_widescreen_ky(void) { return scene_ky; }
 
 /* RwGetCameraViewwindow: the game is always told the view window it set. */

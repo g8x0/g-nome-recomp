@@ -624,7 +624,7 @@ int gnome_gpu_display(void *hw,const present_frame *f,int cw,int ch,int scale,in
     {int gnome_freecam_present_gpu(uint32_t*,uint32_t);if(pending)gnome_freecam_present_gpu(over,KEY);}
     int art=0;
     {int gnome_frame_fading(void);if(gnome_art_wanted()&&!gnome_frame_fading()){uint32_t sys[256];int gnome_frame_palette(uint32_t*);{void gnome_art_source(int);int gdi=gnome_frame_palette(sys);if(!gdi)native32_system_palette(sys);gnome_art_source(gdi);}
-        if(gnome_art_present(over,sys,KEY)){art=1;if(!pending){gpu3d_view(W,H,state==0?1:wide);gpu3d_begin(NULL,-1);}gnome_art_draw();}}}
+        if(gnome_art_present(over,sys,KEY)){art=1;if(!pending){int gnome_art_extends(void);float gnome_widescreen_menu_k(void);gpu3d_view(W,H,state==0?(gnome_art_extends()?gnome_widescreen_menu_k():1):wide);gpu3d_begin(NULL,-1);}gnome_art_draw();}}}
     gpu3d_image img={.bits=over,.w=W,.h=H,.pitch=W*4,.bpp=32,.rmask=0xFF0000,.gmask=0xFF00,.bmask=255};
     /* PRESENT_SHOT at PRESENT_SHOT_AT seconds; PRESENT_SHOT_COUNT>1 adds a numbered
        series every PRESENT_SHOT_EVERY_MS (default 500) for fast effects. */

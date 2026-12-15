@@ -32,7 +32,8 @@
    original's shape extends to both sides equally (a 16:9 cockpit for a 4:3
    one), or only to the right or left with "_anchor-left" / "_anchor-right"
    in the name. On a wide screen in true widescreen the parts past the 4:3
-   picture are drawn too.
+   picture are drawn too, in missions and menus alike (a menu screen whose
+   picture reaches past 4:3 is drawn in the wide view; others stay 4:3).
 
    Layering. The game composes the screen in 8 bits and only recomposes what
    changed, so the replacements keep a map of which picture drew each
@@ -280,6 +281,14 @@ static int n_draw; static uint16_t order_g[PLACES]; static uint32_t pal_draw[256
    original has hidden behind the 3D (a loading screen left in the game's 2D behind the view), only where the
    original is clear (its soft edges). */
 static uint8_t is3d[SW * SH]; static int any3d;
+/* Where the game put its 640x480 screen in the frame being shown. Menus go through GDI, and the game draws them at
+   (1,1), as in 1997 (SetDIBitsToDevice to -319,-239 with the viewport origin at 320,240: graphics.c); missions
+   through DirectDraw at (0,0). Ownership is kept in the game's own coordinates, so the frame is read, and the
+   replacements drawn, shifted by this much. Without it every edge pixel of a menu replacement failed the colour
+   check and the original showed through it in a speckle. */
+static int off_x, off_y;
+void gnome_art_offset(int x, int y) { off_x = x; off_y = y; }
+static int screen_at(int sx, int sy) { sx += off_x; sy += off_y; return sx < 0 || sy < 0 || sx >= SW || sy >= SH ? -1 : sy * SW + sx; }
 /* Brightness references are per palette source: menus (GDI palette) and missions (DirectDraw palette) light the
    same picture differently, so a switch starts the references again. */
 void gnome_art_source(int source) {
@@ -308,11 +317,13 @@ int gnome_art_present(uint32_t *over, const uint32_t *palette, uint32_t key) {
         uint16_t id = owner[i]; if (!id) continue;
         placement *p = &places[id]; bitmap *b = p->b;
         int sx = i % SW, sy = i / SW, bx = b ? sx - p->x : -1, by = sy - p->y; if (b && p->mirror) bx = (int)b->w - 1 - bx; if (b && p->flip) by = (int)b->h - 1 - by;
-        if (!b || !b->px || bx < 0 || by < 0 || bx >= (int)b->w || by >= (int)b->h || (over[i] & 0xFFFFFF) != (palette[b->px[(size_t)by * b->w + bx]] & 0xFFFFFF)) { owner[i] = 0; p->pixels--; continue; }
+        if (!b || !b->px || bx < 0 || by < 0 || bx >= (int)b->w || by >= (int)b->h) { owner[i] = 0; p->pixels--; continue; }
+        uint8_t ix = b->px[(size_t)by * b->w + bx]; int j = screen_at(sx, sy);
+        if (!ix || j < 0 || (over[j] & 0xFFFFFF) != (palette[ix] & 0xFFFFFF)) { owner[i] = 0; p->pixels--; continue; }
         owned = 1;
         if (b->file < 0) continue;                       /* showing, not replaced: kept for a replacement added later */
         if (!live[id]) { if (!load_tex(b)) continue; live[id] = 1; if (n_live < (int)PLACES) order[n_live++] = id; }
-        over[i] = key; any = 1;
+        over[j] = key; any = 1;
     }
     if (!owned) owners_any = 0;
     if (!any) return 0;
@@ -325,6 +336,7 @@ static void quad(const gpu3d_state *st, uint32_t color, float x0, float x1, floa
                  float sx0, float sx1, float sy0, float sy1) {
     float ua = u0 + (u1 - u0) * (sx0 - x0) / (x1 - x0), ub = u0 + (u1 - u0) * (sx1 - x0) / (x1 - x0);
     float va = v0 + (v1 - v0) * (sy0 - y0) / (y1 - y0), vb = v0 + (v1 - v0) * (sy1 - y0) / (y1 - y0);
+    sx0 += off_x; sx1 += off_x; sy0 += off_y; sy1 += off_y;   /* the game's coordinates -> the frame's */
     gpu3d_vertex q[4] = {{sx0, sy0, 0, 1, color, 0, ua, va}, {sx1, sy0, 0, 1, color, 0, ub, va}, {sx1, sy1, 0, 1, color, 0, ub, vb}, {sx0, sy1, 0, 1, color, 0, ua, vb}};
     uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
     gpu3d_triangles(q, 4, idx, 6, st);
@@ -352,7 +364,7 @@ void gnome_art_draw(void) {
                 int a0 = p->x < 0 ? 0 : p->x, a1 = p->x + (int)b->w > SW ? SW : p->x + (int)b->w;
                 for (int x = a0; x < a1; x++) {
                     int bx = x - p->x; if (p->mirror) bx = (int)b->w - 1 - bx;
-                    int hide = is3d[r * SW + x] && b->px[(size_t)by * b->w + bx];
+                    int k = screen_at(x, r), hide = k >= 0 && is3d[k] && b->px[(size_t)by * b->w + bx];
                     if (hide) { if (ns && skip1[ns - 1] == x) skip1[ns - 1] = x + 1; else if (ns < 64) { skip0[ns] = x; skip1[ns] = x + 1; ns++; } else skip1[ns - 1] = x + 1; }
                 }
             }
@@ -366,6 +378,19 @@ void gnome_art_draw(void) {
             band = r + 1;
         }
     }
+}
+/* This frame's pictures reach past the 4:3 screen (a wide replacement): menus then use the wide view too. */
+int gnome_art_extends(void) {
+    for (int k = 0; k < n_draw; k++) {
+        placement *p = &places[order_g[k]]; bitmap *b = p->b;
+        if (!b->tex || b->file < 0) continue;
+        float want = (float)b->h * b->tw / (b->th ? b->th : 1), extra = want - b->w;
+        if (extra < 0.5f) continue;
+        int a = files[b->file].anchor; float x0 = (float)p->x, x1 = x0 + b->w;
+        if (a == 0) { x0 -= extra / 2; x1 += extra / 2; } else if (a < 0) x1 += extra; else x0 -= extra;
+        if (x0 < -0.5f || x1 > SW + 0.5f) return 1;
+    }
+    return 0;
 }
 int gnome_art_wanted(void) { return active(); }
 int gnome_art_replacing(void) { init(); return packs_on && file_count > 0; }
