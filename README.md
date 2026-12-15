@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.webp" width="560" alt="G-Nome Recompiled logo">
+</p>
+
 # G-Nome: Native Recompilation
 
 **G-Nome** (7th Level, 1997) is a Windows 95 combat game: you fight in mechs, in other vehicles and on foot across a four-chapter campaign. This project brings it back to modern Windows by recompiling the game's original x86 code into native C with [pcrecomp](https://github.com/sp00nznet/pcrecomp). Nothing is emulated and the old EXE is not wrapped: the game's own logic, physics, timing, scripts and saves run unchanged, with a modern renderer, launcher, multiplayer and modding on top.
