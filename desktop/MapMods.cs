@@ -119,8 +119,9 @@ internal sealed class MapModsForm : Form
 
     public MapModsForm()
     {
+        ModTheme.Use(this);
         Text = "Map mods";
-        Size = new Size(720, 460);
+        Size = new Size(780, 460);
         MinimumSize = new Size(560, 320);
         StartPosition = FormStartPosition.CenterParent;
         Padding = new Padding(12);
@@ -140,6 +141,7 @@ internal sealed class MapModsForm : Form
         list.SelectedIndexChanged += (_, _) => restore.Enabled = Selected()?.Kind == Kind.Changed;
         list.ItemCheck += (_, e) =>
         {
+            if (e.Index >= found.Count) { e.NewValue = e.CurrentValue; return; }   /* the "no map mods yet" line */
             if (loading || e.Index < 0 || e.Index >= found.Count) return;
             try { SetOn(found[e.Index], e.NewValue == CheckState.Checked); BeginInvoke(Reload); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -192,8 +194,7 @@ internal sealed class MapModsForm : Form
         foreach (var mod in found)
             list.Items.Add(new ListViewItem(new[] { mod.Name, mod.Kind == Kind.Changed ? "changed by you" : mod.Where, mod.Kind == Kind.Changed ? mod.Where : System.IO.Path.GetRelativePath(MapsRoot, mod.Path) })
                 { Checked = mod.On, ToolTipText = mod.Path });
-        if (found.Count == 0) list.Items.Add(new ListViewItem(new[] { "No map mods yet: every map is as the game ships it.", "", "" }));
-        list.Enabled = found.Count > 0;
+        if (found.Count == 0) list.Items.Add(new ListViewItem(new[] { "No map mods yet: every map is as the game ships it.", "", "" }) { ForeColor = ModTheme.Muted });
         restoreAll.Enabled = found.Any(m => m.Kind == Kind.Changed);
         restore.Enabled = Selected()?.Kind == Kind.Changed;
         list.EndUpdate();

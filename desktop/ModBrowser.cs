@@ -274,6 +274,35 @@ internal static class ModBrowser
 }
 
 /// <summary>The Mod browser window: the index's mods with what is installed, Install / Update / Remove, progress and Cancel.</summary>
+/// <summary>The launcher's dark look for the plain mod windows (Script mods, Map mods), matching the Mod browser.</summary>
+internal static class ModTheme
+{
+    internal static readonly Color Back = ColorTranslator.FromHtml("#15191C"), Surface = ColorTranslator.FromHtml("#252C30"),
+        Accent = ColorTranslator.FromHtml("#D9B96E"), Ink = ColorTranslator.FromHtml("#F2F1EB"), Muted = ColorTranslator.FromHtml("#B5BEC2");
+
+    /// <summary>Call from the form's constructor: the colours are applied once every control exists.</summary>
+    internal static void Use(Form form) => form.HandleCreated += (_, _) => Apply(form);
+
+    static void Apply(Control c)
+    {
+        if (c is Form f) { f.BackColor = Back; f.ForeColor = Ink; f.Font = new Font("Segoe UI", 10f); }
+        foreach (Control child in c.Controls)
+        {
+            switch (child)
+            {
+                case Button b:
+                    b.FlatStyle = FlatStyle.Flat; b.FlatAppearance.BorderColor = Surface;
+                    b.BackColor = b.DialogResult == DialogResult.OK ? Accent : Surface; b.ForeColor = b.DialogResult == DialogResult.OK ? Back : Ink;
+                    b.Padding = new Padding(4, 1, 4, 1); break;
+                case ListView or ListBox or TextBox: child.BackColor = Surface; child.ForeColor = Ink; break;
+                case Label: child.ForeColor = Ink; child.BackColor = Color.Transparent; break;
+                default: child.BackColor = Back; child.ForeColor = Ink; break;
+            }
+            Apply(child);
+        }
+    }
+}
+
 internal sealed class ModBrowserForm : Form
 {
     static readonly Color Back = ColorTranslator.FromHtml("#15191C"), Surface = ColorTranslator.FromHtml("#252C30"),

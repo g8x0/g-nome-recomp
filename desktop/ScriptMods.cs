@@ -46,6 +46,7 @@ internal sealed class ScriptModsForm : Form
 
     public ScriptModsForm()
     {
+        ModTheme.Use(this);
         Text = "Script mods";
         Size = new Size(620, 420);
         MinimumSize = new Size(480, 300);
