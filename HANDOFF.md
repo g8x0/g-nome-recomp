@@ -6,6 +6,24 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## RecompLauncher (2026-12-15)
+
+- `recomplauncher.json` (repo root) is RecompLauncher's manifest. `tools/build_bundle.py --release` writes
+  `GNome-v<version>-Windows-x64.zip` beside `GNome.exe` (the exe + the manifest at the top). **Upload both** to every
+  release: the zip is what RecompLauncher installs, `GNome.exe` is what the built-in updater and direct downloads use.
+- Setup step: `GNome.exe --recomplauncher-prepare --rom=<cue>` (desktop/RecompLauncherSetup.cs, the protocol is
+  Companion's `RecompLauncherPrepare`): progress lines, `wrong-input game ...` + exit 2 for another disc,
+  `progress 1 Already built` when `Game/setup.json` matches this release. Play: `GNome.exe --no-launcher`
+  (exit 3 = not set up; `RECOMPLAUNCHER_MODE=bigpicture` starts full screen).
+- Data: with `RECOMPLAUNCHER_DATA` set, or a `recompdata` folder beside GNome.exe, Portable.cs puts everything in it
+  (runtime under `cache\Runtime`, photo-mode shots under `Screenshots`), and Updater.cs never updates itself.
+- Settings on RecompLauncher's page edit the Companion settings JSON directly. Strings are written with their quotes
+  (`"\"hardware\""`), switches as `true`/`false`: RecompLauncher parses each value as JSON. Keep option ids in step
+  with GameAdapter.cs. Check: the schema (https://recomplauncher.com/schema/recomplauncher.json) and
+  `.tools/companion-launcher/scripts/check_recomplauncher.py recomplauncher.json`.
+- No `dumps`: a multi-track CD has no single CRC32 to verify against Redump, so the copy is checked by the
+  `iso9660` file `G-INSTAL.BMP` and by the setup step's own file check.
+
 ## pcrecomp upstream (2026-12-15)
 
 - The dplay32 EnumAddressTypes fix (upstream/pcrecomp-dplay32-enum-address-types.patch, PR #272) was merged upstream as 0209135. Our `gn_enum_address_types` in native/main.c can go once `.tools/pcrecomp` is re-pinned past it.

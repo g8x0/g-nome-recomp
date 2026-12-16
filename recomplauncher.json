@@ -1,0 +1,310 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "G-Nome",
+  "repo": "rages4calm/g-nome-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your G-Nome CD (1997, US English): pick the .cue file of your dump, with its .bin tracks beside it.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": ["cue", "bin", "iso", "img"]
+        }
+      ],
+      "check": {
+        "iso9660": "G-INSTAL.BMP"
+      },
+      "help": "Setup copies the game from it once, in about a minute, and checks every file. A .cue with its audio tracks brings the CD music; a plain .iso works but has no music."
+    }
+  ],
+  "prepare": {
+    "program": ["GNome.exe"],
+    "args": ["--recomplauncher-prepare", "--rom={input:game}"],
+    "label": "Copying the game from your CD",
+    "done": ["{data}/Game/setup.json"]
+  },
+  "start": {
+    "program": ["GNome.exe"],
+    "args": ["--no-launcher"]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "json",
+      "file": [
+        {
+          "path": "{data}/Companion/g-nome-static/1997-en/original/unseeded/settings.json"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    { "id": "Graphics (Preview)", "advanced": true }
+  ],
+  "settings": [
+    {
+      "id": "renderer",
+      "label": "3D Renderer",
+      "group": "Graphics",
+      "help": "Hardware 3D draws the world on your graphics card at your screen's resolution. Original is the 1997 software picture, pixel for pixel.",
+      "choices": [
+        { "label": "Original", "set": { "graphics.renderer": "\"original\"" } },
+        { "label": "Hardware 3D", "set": { "graphics.renderer": "\"hardware\"" } }
+      ],
+      "defaults": { "graphics.renderer": "\"original\"" }
+    },
+    {
+      "id": "aspect",
+      "label": "Wide Screens",
+      "group": "Graphics",
+      "help": "True widescreen shows more of the world at the sides, with the cockpit and HUD in the middle. It needs Hardware 3D.",
+      "choices": [
+        { "label": "Original 4:3", "set": { "display.aspect": "\"original\"" } },
+        { "label": "Stretch to Fill", "set": { "display.aspect": "\"stretch\"" } },
+        { "label": "True Widescreen", "set": { "display.aspect": "\"wide\"" } }
+      ],
+      "defaults": { "display.aspect": "\"original\"" }
+    },
+    {
+      "id": "frame-rate",
+      "label": "Frame Rate",
+      "group": "Graphics",
+      "help": "The game ran at 30. Higher draws more often; the game itself keeps its 1997 speed. Network games always use 30.",
+      "choices": [
+        { "label": "30 (Original)", "set": { "display.frame-rate": "\"30\"" } },
+        { "label": "60", "set": { "display.frame-rate": "\"60\"" } },
+        { "label": "120", "set": { "display.frame-rate": "\"120\"" } }
+      ],
+      "defaults": { "display.frame-rate": "\"30\"" }
+    },
+    {
+      "id": "msaa",
+      "label": "Edge Smoothing",
+      "group": "Graphics",
+      "help": "Hardware 3D only. Smooths polygon edges.",
+      "choices": [
+        { "label": "Off", "set": { "graphics.msaa": "\"1\"" } },
+        { "label": "2x MSAA", "set": { "graphics.msaa": "\"2\"" } },
+        { "label": "4x MSAA", "set": { "graphics.msaa": "\"4\"" } },
+        { "label": "8x MSAA", "set": { "graphics.msaa": "\"8\"" } }
+      ],
+      "defaults": { "graphics.msaa": "\"4\"" }
+    },
+    {
+      "id": "texture-filter",
+      "label": "Texture Filtering",
+      "group": "Graphics",
+      "help": "Hardware 3D only. Anisotropic keeps the ground sharp at an angle.",
+      "choices": [
+        { "label": "Nearest", "set": { "graphics.texture-filter": "\"1\"" } },
+        { "label": "Bilinear", "set": { "graphics.texture-filter": "\"2\"" } },
+        { "label": "Trilinear", "set": { "graphics.texture-filter": "\"3\"" } },
+        { "label": "Anisotropic 16x", "set": { "graphics.texture-filter": "\"4\"" } }
+      ],
+      "defaults": { "graphics.texture-filter": "\"4\"" }
+    },
+    {
+      "id": "output-filter",
+      "label": "Output Filter",
+      "group": "Graphics",
+      "help": "How the finished picture is scaled to your screen.",
+      "choices": [
+        { "label": "Sharp Bilinear", "set": { "graphics.scale": "\"sharp\"" } },
+        { "label": "Smooth", "set": { "graphics.scale": "\"smooth\"" } },
+        { "label": "Original Pixels", "set": { "graphics.scale": "\"nearest\"" } },
+        { "label": "Integer Scale", "set": { "graphics.scale": "\"integer\"" } },
+        { "label": "CRT", "set": { "graphics.scale": "\"crt\"" } }
+      ],
+      "defaults": { "graphics.scale": "\"sharp\"" }
+    },
+    {
+      "id": "shadows",
+      "label": "Sun Shadows",
+      "group": "Graphics (Preview)",
+      "help": "Hardware 3D only. Buildings, units and ridges cast soft shadows. Uses more graphics card power.",
+      "choices": [
+        { "label": "Off", "set": { "graphics.shadows": "false" } },
+        { "label": "On", "set": { "graphics.shadows": "true" } }
+      ],
+      "defaults": { "graphics.shadows": "false" }
+    },
+    {
+      "id": "glow",
+      "label": "Glow",
+      "group": "Graphics (Preview)",
+      "help": "Hardware 3D only. Fire, shots, explosions and lights glow softly.",
+      "choices": [
+        { "label": "Off", "set": { "graphics.glow": "false" } },
+        { "label": "On", "set": { "graphics.glow": "true" } }
+      ],
+      "defaults": { "graphics.glow": "false" }
+    },
+    {
+      "id": "fog",
+      "label": "Smooth Fog",
+      "group": "Graphics (Preview)",
+      "help": "Hardware 3D only. The game's own distance fog, worked out per pixel so it fades evenly.",
+      "choices": [
+        { "label": "Off", "set": { "graphics.fog": "false" } },
+        { "label": "On", "set": { "graphics.fog": "true" } }
+      ],
+      "defaults": { "graphics.fog": "false" }
+    },
+    {
+      "id": "contact-shadows",
+      "label": "Contact Shadows",
+      "group": "Graphics (Preview)",
+      "help": "Hardware 3D only. Soft darkening where units and buildings meet the ground.",
+      "choices": [
+        { "label": "Off", "set": { "graphics.ambient-occlusion": "false" } },
+        { "label": "On", "set": { "graphics.ambient-occlusion": "true" } }
+      ],
+      "defaults": { "graphics.ambient-occlusion": "false" }
+    },
+    {
+      "id": "fullscreen",
+      "label": "Window Mode",
+      "group": "Display",
+      "help": "F11 also switches while playing. Big Picture mode always starts full screen.",
+      "choices": [
+        { "label": "Windowed", "set": { "display.fullscreen": "false" } },
+        { "label": "Fullscreen", "set": { "display.fullscreen": "true" } }
+      ],
+      "defaults": { "display.fullscreen": "false" }
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Display",
+      "help": "Stops tearing. With it on, your display's refresh rate is the frame rate limit.",
+      "choices": [
+        { "label": "On", "set": { "display.vsync": "true" } },
+        { "label": "Off", "set": { "display.vsync": "false" } }
+      ],
+      "defaults": { "display.vsync": "true" }
+    },
+    {
+      "id": "background-play",
+      "label": "Keep Playing in the Background",
+      "group": "Display",
+      "help": "Off pauses the game and mutes it when you click another window, as in 1997.",
+      "choices": [
+        { "label": "On", "set": { "display.background-play": "true" } },
+        { "label": "Off", "set": { "display.background-play": "false" } }
+      ],
+      "defaults": { "display.background-play": "true" }
+    },
+    {
+      "id": "mouselook",
+      "label": "MechWarrior-Style Mouse and WASD",
+      "group": "Controls",
+      "help": "The mouse twists the torso and aims, W/S throttle, A/D turn, the mouse buttons fire weapons 1 and 2.",
+      "choices": [
+        { "label": "Off", "set": { "input.mouselook": "false" } },
+        { "label": "On", "set": { "input.mouselook": "true" } }
+      ],
+      "defaults": { "input.mouselook": "false" }
+    },
+    {
+      "id": "gamepad",
+      "label": "Controller",
+      "group": "Controls",
+      "help": "Xbox-style controller: left stick drives, right stick aims. Remap the buttons in G-Nome's own launcher.",
+      "choices": [
+        { "label": "On", "set": { "input.gamepad": "true" } },
+        { "label": "Off", "set": { "input.gamepad": "false" } }
+      ],
+      "defaults": { "input.gamepad": "true" }
+    },
+    {
+      "id": "killcam",
+      "label": "Kill-Cam",
+      "group": "Gameplay",
+      "help": "When your unit is destroyed, the last 8 seconds are replayed. Space skips it.",
+      "choices": [
+        { "label": "Behind the Killer", "set": { "gameplay.killcam": "\"killer\"" } },
+        { "label": "Circle My Unit", "set": { "gameplay.killcam": "\"orbit\"" } },
+        { "label": "Off", "set": { "gameplay.killcam": "\"off\"" } }
+      ],
+      "defaults": { "gameplay.killcam": "\"killer\"" }
+    },
+    {
+      "id": "pilot-health",
+      "label": "Pilot Health on Screen",
+      "group": "Gameplay",
+      "help": "Shows your health while you are on foot. Off hides it, as in 1997.",
+      "choices": [
+        { "label": "On", "set": { "gameplay.pilot-health": "true" } },
+        { "label": "Off", "set": { "gameplay.pilot-health": "false" } }
+      ],
+      "defaults": { "gameplay.pilot-health": "true" }
+    },
+    {
+      "id": "music-volume",
+      "label": "Music Volume",
+      "group": "Audio",
+      "slider": {
+        "key": "audio.music-volume",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%.0f"
+      },
+      "defaults": { "audio.music-volume": "100" }
+    },
+    {
+      "id": "mute",
+      "label": "Mute All Sound",
+      "group": "Audio",
+      "choices": [
+        { "label": "Off", "set": { "audio.mute": "false" } },
+        { "label": "On", "set": { "audio.mute": "true" } }
+      ],
+      "defaults": { "audio.mute": "false" }
+    }
+  ],
+  "saves": [
+    "{data}/Saves",
+    "{data}/Settings",
+    "{data}/Companion"
+  ],
+  "folders": {
+    "game": [{ "path": "{data}/Game" }],
+    "saves": [{ "path": "{data}/Saves" }],
+    "logs": [{ "path": "{data}/Logs" }],
+    "mods": [{ "path": "{data}" }],
+    "screenshots": [{ "path": "{data}/Screenshots" }],
+    "install": [{ "path": "{install}" }]
+  },
+  "actions": [
+    {
+      "id": "launcher",
+      "label": "Open G-Nome's Own Launcher",
+      "help": "Opens the install folder. Run GNome.exe there for online play by code, the public game list, the mod browser, controller remapping and the manual. It uses the same saves and settings.",
+      "open": "install"
+    },
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "help": "Textures, models, 2D art, movies, maps and script mods go in folders here. See the modding guide on GitHub.",
+      "open": "mods"
+    },
+    {
+      "id": "screenshots",
+      "label": "Open Screenshots",
+      "help": "Pictures taken with F5 in photo mode (F7 in a mission).",
+      "open": "screenshots"
+    }
+  ],
+  "exit_codes": {
+    "3": "G-Nome is not set up yet. Press Set Up and choose your G-Nome CD."
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": { "d3d11": "10_0" }
+    }
+  }
+}

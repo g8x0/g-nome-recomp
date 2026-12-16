@@ -118,7 +118,7 @@ internal static class DiscSetup
     /// <summary>The Mplayer.com client (closed 2001). Never installed: the game's menu no longer offers it either (native/main.c).</summary>
     internal static readonly HashSet<string> Dead = new(StringComparer.OrdinalIgnoreCase) { "MPN.DLL", "MPLAYNOW.EXE", "MPLAYNOW.INI" };
 
-    private static bool IsMusicName(string name) => name.StartsWith("TRACK", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".WAV", StringComparison.OrdinalIgnoreCase) && name.Length == 11;
+    internal static bool IsMusicName(string name) => name.StartsWith("TRACK", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".WAV", StringComparison.OrdinalIgnoreCase) && name.Length == 11;
 
     private static void WriteWaveHeader(FileStream file, long pcm)
     {

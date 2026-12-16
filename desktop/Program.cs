@@ -9,6 +9,8 @@ internal static class Program
     {
         Portable.Apply();
         try {
+            /* RecompLauncher's setup step (recomplauncher.json "prepare"): no window, progress lines on stdout */
+            if(RecompLauncherPrepare.IsRequested(args))return RecompLauncherPrepare.Run(new RecompLauncherSetup(),args);
             if(ModTests.Run(args) is int modTest)return modTest;   /* tests: Mod browser, Script mods, Map mods (ModTests.cs) */
             var verify=Array.IndexOf(args,"--verify-install");
             if(verify>=0){var report=JsonSerializer.Serialize(GameInstallation.Verify(),new JsonSerializerOptions{WriteIndented=true});if(verify+1<args.Length)File.WriteAllText(args[verify+1],report);Console.WriteLine(report);return 0;}
@@ -50,15 +52,19 @@ internal static class Program
                 /* The launcher's windows don't set an icon: give each one G-Nome's as it appears. */
                 Application.Idle += (_, _) => { if (AppIcon.Get() is Icon icon) foreach (Form form in Application.OpenForms) if (form.Icon != icon) form.Icon = icon; };
                 return CompanionApplication.Run(new GameAdapter(), args); }
+            /* --no-launcher: Play in RecompLauncher (recomplauncher.json "start"), straight into the game with the saved settings */
+            if(!RecompLauncherSetup.Ready()){Console.Error.WriteLine("G-Nome is not set up yet: its files have not been copied from your CD.");return RecompLauncherSetup.NotSetUp;}
             var adapter=new GameAdapter();var profile=adapter.Profiles.Single();
             var plan=adapter.BuildLaunchPlan(profile,adapter.ReadSettings(profile).Values,false);
-            using var game=ProcessGameRuntime.Start(plan with {Arguments=plan.Arguments.Concat(args.Where(a=>a!="--no-launcher")).ToArray()});
+            var arguments=plan.Arguments.Concat(args.Where(a=>a!="--no-launcher")).ToList();
+            if(Environment.GetEnvironmentVariable("RECOMPLAUNCHER_MODE")=="bigpicture")arguments=arguments.Select(a=>a=="--windowed"?"--fullscreen":a).ToList();   /* Big Picture: full screen */
+            using var game=ProcessGameRuntime.Start(plan with {Arguments=arguments});
             game.WaitForExitAsync().GetAwaiter().GetResult();return game.ExitCode;
         }
         catch (Exception ex) {
             Directory.CreateDirectory(GameAdapter.UserRoot);
             File.AppendAllText(Path.Combine(GameAdapter.UserRoot, "desktop-error.log"), ex + Environment.NewLine);
-            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")&&!args.Contains("--add-scans")&&!args.Contains("--update-test")&&!args.Contains("--lobby-test")) MessageBox.Show(ex.Message, "G-Nome could not start");
+            if (!args.Contains("--test-output")&&!args.Contains("--smoke-test")&&!args.Contains("--verify-install")&&!args.Contains("--setup-from")&&!args.Contains("--bug-report-to")&&!args.Contains("--add-scans")&&!args.Contains("--update-test")&&!args.Contains("--lobby-test")&&!args.Contains("--no-launcher")) MessageBox.Show(ex.Message, "G-Nome could not start");
             return 1;
         }
     }

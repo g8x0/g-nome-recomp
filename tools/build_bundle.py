@@ -3,7 +3,8 @@
 Default: the owner's ready-to-play copy, game files inside (never publish it).
 --release: the public download. It holds the recompiled runtime, the launcher and Setup/expected.json (the SHA-256
 of every disc file the build was made from), but NO game data and no art: on first run the launcher's Game setup
-reads the player's own CD (desktop/DiscSetup.cs).
+reads the player's own CD (desktop/DiscSetup.cs). Beside GNome.exe it also writes GNome-v<version>-Windows-x64.zip
+(GNome.exe with recomplauncher.json at the top), the file RecompLauncher installs; upload both to the GitHub release.
 """
 from pathlib import Path
 import hashlib
@@ -66,3 +67,11 @@ shutil.copy2(work/'publish/GNome.exe',target)
 (work/'package.json').write_text(json.dumps({'bundle_id':manifest['id'],'file':target.name,'bytes':target.stat().st_size,
     'sha256':hashlib.file_digest(target.open('rb'),'sha256').hexdigest()},indent=2))
 print('Ready-to-play artifact:',target,flush=True)
+if args.release:
+    import re
+    version=re.search(r'Version = "([^"]+)"',(root/'desktop/ReleaseInfo.cs').read_text(encoding='utf-8')).group(1)
+    json.loads((root/'recomplauncher.json').read_text(encoding='utf-8'))   # never ship a manifest that doesn't parse
+    package=target.parent/f'GNome-v{version}-Windows-x64.zip'
+    with zipfile.ZipFile(package,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as output:
+        output.write(target,'GNome.exe');output.write(root/'recomplauncher.json','recomplauncher.json')
+    print('RecompLauncher package:',package,flush=True)

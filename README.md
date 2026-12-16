@@ -21,8 +21,11 @@
   <a href="https://carl-prewitt.com/gnome-map-editor/">Map editor</a> ·
   <a href="MULTIPLAYER.md">Multiplayer</a> ·
   <a href="#controls">Controls</a> ·
-  <a href="https://github.com/rages4calm/g-nome-recomp/issues/new/choose">Report a bug</a>
+  <a href="https://github.com/rages4calm/g-nome-recomp/issues/new/choose">Report a bug</a> ·
+  <a href="#community-and-contact">Discord</a>
 </p>
+
+<p align="center"><a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a></p>
 
 > **Beta.** Every campaign and training mission starts and plays, and multiplayer works over the internet, but expect bugs and please report them. See [Status](#status).
 
@@ -43,10 +46,13 @@
 
 Everything goes into a **`GNome Data`** folder next to `GNome.exe`: keep the two together. The launcher updates itself from this page when a new version is out.
 
+**Using [RecompLauncher](https://recomplauncher.com)?** Add G-Nome there instead and give it your CD's `.cue` dump: it checks the disc, copies the game once, and Play starts it directly. Renderer, widescreen, frame rate, lighting, window mode, controls and volume are on its settings screen; saves and settings are backed up with the game, and Big Picture mode starts it full screen. Everything stays in the game's `recompdata` folder, G-Nome's own updater is off (RecompLauncher brings each release), and *Open G-Nome's Own Launcher* on the game's page leads to `GNome.exe` for online play by code, the public game list, the Mod browser and button remapping.
+
 Something broke? In the launcher, **Tools > Make a bug report**, then [open an issue](https://github.com/rages4calm/g-nome-recomp/issues/new/choose) and drag the zip in.
 
 ## What's new
 
+- **0.1.26**: **[RecompLauncher](https://recomplauncher.com) support**: add G-Nome there, give it your CD's `.cue` dump, and it sets the game up and plays it, with its main settings on the game's page. Nothing changes for the normal download.
 - **0.1.25**: **wide-screen menus** for 2D art mods (a 16:9 menu frame now fills the screen in True widescreen), a fix for menu art that let bits of the original menu show through at every edge, the modding guide first on the launcher's **Mods** page, and `tools/gnome_art.py`, which makes ready-to-paint wide-screen canvases and checks your art folder ([how](MODDING.md#wide-screen-menus-cockpits-and-huds)).
 - **0.1.24**: the **public game list** is live (host with *Multiplayer > List my game publicly*, find games with *Tools > Browse public games*), and the on-foot **pilot health readout** can be turned off (*Gameplay > Pilot health on screen*).
 - **0.1.23**: the [map editor](https://carl-prewitt.com/gnome-map-editor/), script mods, glTF model mods, the Mod browser, four new multiplayer modes, the co-op campaign, the spectator camera, photo mode, the kill-cam and new lighting.
@@ -235,6 +241,12 @@ You need Windows, an image of your own CD in `G-Nome Disc Dump/` (`G_NOME.BIN` +
 Start with [HANDOFF.md](HANDOFF.md) for the current state and how to reproduce every test. [VALIDATION.md](VALIDATION.md) has the early test log, [HARDWARE_PREVIEW.md](HARDWARE_PREVIEW.md) covers the GPU renderer, and [docs/MODEL_FORMATS.md](docs/MODEL_FORMATS.md) the model file formats.
 
 </details>
+
+## Community and contact
+
+Discord: **Chrono.Trigger**
+
+Join [**R.A.I.D. — Retro AI Development**](https://discord.gg/Ad9BwSzctP) to follow development, share feedback and discuss retro ports, reverse-engineering and recompilation. I post all my work there.
 
 ## Credits
 

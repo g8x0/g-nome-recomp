@@ -22,9 +22,12 @@ internal static class Updater
     private static string StateFile => Path.Combine(GameAdapter.UserRoot, "updates.json");
     private sealed record State(string? Skipped, bool Off);
 
-    /// <summary>Only the downloaded single-file build updates itself; a developer checkout never does.</summary>
+    /// <summary>Only the downloaded single-file build updates itself; a developer checkout never does, and neither does a
+    /// copy RecompLauncher installed (it brings every release itself, and a self-update would replace files under it).</summary>
     internal static bool Applies => typeof(Updater).Assembly.GetManifestResourceInfo("GNome.bundle-manifest.json") is not null
-        && Exe is { } exe && Path.GetFileName(exe).EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        && Exe is { } exe && Path.GetFileName(exe).EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !ManagedByRecompLauncher;
+
+    internal static bool ManagedByRecompLauncher => Exe is { } exe && Path.GetDirectoryName(exe) is string folder && UpdateEnvironment.IsManagedByRecompLauncher(folder);
 
     internal static SemanticVersion Current => SemanticVersion.Parse(ReleaseInfo.Version);
 
@@ -64,6 +67,7 @@ internal static class Updater
     internal static async Task InstallAsync(Release release, IProgress<Companion.Launcher.Core.OperationProgress>? progress, CancellationToken cancel)
     {
         var exe = Exe ?? throw new InvalidOperationException("G-Nome can't tell where it is running from.");
+        if (ManagedByRecompLauncher) throw new InvalidOperationException("RecompLauncher manages this copy. Update G-Nome from RecompLauncher instead.");
         var download = exe + ".download";
         var old = exe + ".old";
         if (release.Size <= 0 || release.Size > MaxBytes) throw new InvalidDataException("That update is not the size a G-Nome download should be.");
@@ -148,6 +152,7 @@ internal static class Updater
     internal static async Task CheckNowAsync(object? owner, IProgress<Companion.Launcher.Core.OperationProgress>? progress)
     {
         var window = owner as IWin32Window;
+        if (ManagedByRecompLauncher) { MessageBox.Show(window, UpdateService.RecompLauncherNote, "Updates", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         if (!Applies) { MessageBox.Show(window, "This copy of G-Nome was built from source, so it doesn't update itself.", "Updates"); return; }
         progress?.Report(new("Checking GitHub for a newer G-Nome…", 0.1));
         Release? release;
