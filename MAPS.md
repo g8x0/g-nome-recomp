@@ -107,6 +107,16 @@ and lets you change it:
 
 ![In the game: the hunting HAWC comes for the player and fires](docs/screenshots/maps/game-hunter.jpg)
 
+**Sides are IFF codes.** In a mission, two vehicles or turrets only fight when their IFF codes differ (the
+game's own hostility check, script 2080; a unit with code 0 fights nobody). So an *Enemy* unit you add has the
+mission's enemy code, and once the player dials that code in (the IFF objectives, like *Obtain IFF code from
+motor pool* in 1-3 Convoy), your enemy turrets and HAWCs leave the player alone, exactly like the mission's
+own units. A pop-up turret then stays shut. Tested in 1-3 with three enemy pop-up turrets beside the road:
+with a different code they opened and attacked the passing HAWC; with the player's code they never did. Two
+limits: a pilot **on foot** is judged by team, not by IFF code, so turrets still fire at you outside a vehicle;
+and when a mission sounds the alarm it changes only its own units' codes (1-3 re-codes the convoy), so your
+added units stay quiet unless a script mod changes them too.
+
 In a network game the host's computer runs every unit, as the game always does. *Enemy* fights every player
 there, and *Friendly* counts as neutral, because players don't share one side. *Hunt* and *Follow* go for the
 nearest player.

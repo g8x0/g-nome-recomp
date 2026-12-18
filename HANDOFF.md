@@ -6,6 +6,22 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## Decompilation reference (2026-12-18)
+
+- https://github.com/rages4calm/g-nome-decompilation (the owner's): Ghidra/REA pseudocode of 7th Level's five
+  modules (G-NOME.EXE, RTLIB32, RENDER.R32, NETGN.R32, SMACKER.R32), all 2,342 scripts and the G-NOME.BIN formats.
+  Third-party modules (Smacker, RenderWare, Mplayer) were removed on purpose; don't re-add them.
+  Handiest parts: `recovered-assets/key4_constant_strings.tsv` and `decompiled-scripts/pseudo_c_0e/res_7254.c`
+  (every mission's objective texts, e.g. 1-3 Convoy: Enter Darken HQ / Obtain IFF code from motor pool /
+  Commandeer Union HAWC / Join Darken convoy), and `recovered/src/<module>/` for what the 1997 code meant.
+- Builtin names: gnome_script.py already names every builtin the scripts call (names.js), so nothing to add.
+  `gnome_script.py export dir 0-99999` no longer crashes past the last resource.
+- IFF facts (tested in 1-3 with a map mod, GNOME_TRACE_UNITS + GNOME_TRACE_SCRIPTS=2128,1742): turrets pick
+  targets with 2015 -> 2337 -> script 2080 (vehicles hostile when property 113 differs, pilots on foot by team
+  54). Enemy pop-up turrets beside the road opened (1742) and attacked the HAWC with a different code; with the
+  player's code they never targeted it. Pop-up flow: wake = task 2024 + update 1743, G991=2128 opens (1742) on
+  task 2019 and closes (1743) after it. MAPS.md "Sides are IFF codes" has the player-facing version.
+
 ## RecompLauncher (2026-12-15)
 
 - `recomplauncher.json` (repo root) is RecompLauncher's manifest. `tools/build_bundle.py --release` writes

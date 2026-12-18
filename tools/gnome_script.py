@@ -943,7 +943,8 @@ def parse_ids(specs, bf):
         for part in s.split(','):
             if '-' in part:
                 a, b = part.split('-')
-                ids += [i for i in range(int(a), int(b) + 1) if (bf.res[i][0] & 0xFF) == TYPE_SCRIPT]
+                ids += [i for i in range(int(a), min(int(b), len(bf.res) - 1) + 1)
+                        if (bf.res[i][0] & 0xFF) == TYPE_SCRIPT]
             elif part:
                 ids.append(int(part))
     return ids
