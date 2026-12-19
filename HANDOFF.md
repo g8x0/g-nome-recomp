@@ -6,7 +6,7 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
-## Decomp-driven fixes (2026-12-18, uncommitted until the owner says)
+## Decomp-driven fixes (2026-12-18, released in 0.1.27)
 
 - **Text mods** (`native/scriptmod.c` gnome_const_str; `tools/patch_lift.py` routes RTLIB32 ResGetConstStr
   0x10046941, its one caller 0x100227EE and the dispatch entry). Every constant string (541 in key 4: objectives,
