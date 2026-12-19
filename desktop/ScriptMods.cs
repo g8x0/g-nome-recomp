@@ -61,8 +61,8 @@ internal sealed class ScriptModsForm : Form
         MinimumSize = new Size(480, 300);
         StartPosition = FormStartPosition.CenterParent;
         Padding = new Padding(12);
-        info.Text = "Mission and rule mods: scripts in GNome Data\\Mods\\<mod>\\Scripts replace the game's own, and a Text.txt there its words " +
-                    "(objectives, mission names), when the game starts. Ticked mods are on. Everyone in a network game needs the same script mods.";
+        info.Text = "Mission and rule mods: scripts in GNome Data\\Mods\\<mod>\\Scripts replace the game's own, and a Text.txt in the mod's folder " +
+                    "changes its words (objectives, mission names). Ticked mods are on. Everyone in a network game needs the same script mods.";
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 8, 0, 0) };
         var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.OK };
         var open = new Button { Text = "Open the Mods folder", AutoSize = true };

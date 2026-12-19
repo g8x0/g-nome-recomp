@@ -362,9 +362,11 @@ static void trace_units(void) {
 }
 
 static void test_destroy(void);
+static void test_call(void);
+static void setprop(uint32_t u, int32_t p, int32_t v);
 void gnome_mapmod_tick(void) {
     init();
-    if (RT()) test_destroy();
+    if (RT()) { test_destroy(); test_call(); }
     if (!on || watch == INVALID_HANDLE_VALUE) return;
     if (RT()) { missing_tick(); units_tick(); trace_units(); }
     if (trace && RT() && (int16_t)MEM16(0x1013CF40u) == 1) {        /* GNOME_TRACE_MAPS: where the player starts */
@@ -712,7 +714,9 @@ static uint32_t us_table;                        /* units below; the mission tab
 static uint32_t net_row(uint32_t row);
 enum { MAX_SWAPS = 4096 };
 static uint32_t ni_table, ni_n, ni_from[MAX_SWAPS], ni_to[MAX_SWAPS];   /* network ids: rows that traded places */
+static void team_spawns(int enter);
 void gnome_mapmod_enter(uint32_t sid) {
+    if (sid == 5948u) team_spawns(1);
     if (sid == 2078u && trace && RT() && G(982)) {                /* an object is destroyed: which, in file rows */
         uint32_t u = MEM32(MEM32(RT() + 0x35CFu)), o = object(u), id = o ? (uint32_t)prop(o, 11) : 0;
         uint32_t file = 0, t = G(1848);
@@ -818,6 +822,11 @@ static void missing_tick(void) {
      never counts as hostile in either direction. Network games: enemy = team 6 (no player's), friendly is
      treated as neutral (there is no one player to side with). The side is set on every copy (so all agree
      who is hostile); the orders only on the host, whose AI runs the computer's units (script 419).
+     "team1" to "team4": that team of a team game (script_2094 with team 0-3), so it carries the IFF code
+     team play gives that team's players (script 5940: G1225[team]) and fights the other teams.
+   - respawn: seconds (5-600), network games: the row comes back that long after its unit is destroyed
+     (respawn_tick).
+   - core: true, on a team unit in a team game: when it is destroyed, its team loses (script 5991).
    - do: the orders the game's radio gives a wingman (script 1991): guard = task 2024 (attack what comes within
      `radius`, default 3000), hunt = task 2019 on the player's unit (G973, renewed when he changes unit; in
      a network game the nearest player's, from the game's unit list G781, switching when another is 1500 nearer),
@@ -871,14 +880,16 @@ static char *settings_json(uint32_t id) {
     uint32_t size = 0; return (char *)slurp(path, &size);
 }
 
-typedef struct { uint32_t row; char side, act; int32_t radius; uint32_t path[16]; int npath, wp; uint32_t aim; } uset_t;
+typedef struct { uint32_t row; char side, act; int32_t radius; uint32_t path[16]; int npath, wp; uint32_t aim;
+                 int32_t respawn, team, side115, pilot; uint32_t unit; DWORD due; char core, lost; } uset_t;
 static uset_t us[256];
 static int nus, units_on = -1, us_mp;
 static uint32_t us_table, us_first, us_team_enemy, us_side_enemy;
 static DWORD us_next;
 
+static int us_teams;
 static int parse_units(const char *j) {
-    nus = 0;
+    nus = 0; us_teams = 0;
     const char *p = j ? jfind(j, "units") : NULL;
     if (!p || *p != '[') return 0;
     for (p++; *p && *p != ']' && nus < (int)(sizeof us / sizeof *us); ) {
@@ -891,7 +902,10 @@ static int parse_units(const char *j) {
         int32_t v = 0; char w[24];
         if (jnum(o, "row", &v) && v > 0) {
             u->row = (uint32_t)v;
-            jstr(o, "side", w, sizeof w); u->side = !strcmp(w, "enemy") ? 'e' : !strcmp(w, "friendly") ? 'f' : !strcmp(w, "neutral") ? 'n' : 0;
+            jstr(o, "side", w, sizeof w); u->side = !strcmp(w, "enemy") ? 'e' : !strcmp(w, "friendly") ? 'f' : !strcmp(w, "neutral") ? 'n'
+                : !strncmp(w, "team", 4) && w[4] >= '1' && w[4] <= '4' && !w[5] ? w[4] : 0;   /* '1'-'4': a team of a team game */
+            if (jnum(o, "respawn", &v) && v >= 5 && v <= 600) u->respawn = v;
+            u->core = strstr(o, "\"core\": true") || strstr(o, "\"core\":true");
             jstr(o, "do", w, sizeof w); u->act = !strcmp(w, "guard") ? 'g' : !strcmp(w, "patrol") ? 'p' : !strcmp(w, "hunt") ? 'h' : !strcmp(w, "follow") ? 'f' : 0;
             if (jnum(o, "radius", &v) && v >= 300 && v <= 100000) u->radius = v;
             const char *q = jfind(o, "path");
@@ -901,6 +915,7 @@ static int parse_units(const char *j) {
                 if (r > 0) u->path[u->npath++] = (uint32_t)r;
                 q = end;
             }
+            if (u->side >= '1' && u->side <= '4') us_teams = 1;
             if (u->side || u->act) nus++;
         }
         p = e + 1;
@@ -936,7 +951,10 @@ static uint32_t player_for(uint32_t u) {
     return best;
 }
 static const char *act_name(char a) { return a == 'g' ? "guard" : a == 'p' ? "patrol" : a == 'h' ? "hunt the player" : a == 'f' ? "follow the player" : "its own"; }
-static const char *side_name(char s) { return s == 'e' ? "enemy" : s == 'f' ? "friendly" : s == 'n' ? "neutral" : "as placed"; }
+static const char *side_name(char s) {
+    static const char *team[4] = { "team 1", "team 2", "team 3", "team 4" };
+    return s == 'e' ? "enemy" : s == 'f' ? "friendly" : s == 'n' ? "neutral" : s >= '1' && s <= '4' ? team[s - '1'] : "as placed";
+}
 
 /* The team the mission's own hostile units are on: the commonest team among computer-piloted units whose
    IFF code is not the player's (rows the map does not set itself). */
@@ -1008,7 +1026,10 @@ static void apply_units(void) {
         } else if (side == 'n') {
             uint32_t a[4] = { u, 0, (uint32_t)prop(po, 54), (uint32_t)pilot }; script(2094, 4, a);
             setprop(u, 113, 0);
+        } else if (side >= '1' && side <= '4') {                       /* the code team play gives that team's players */
+            uint32_t team = (uint32_t)(side - '1'), a[4] = { u, team, team, (uint32_t)pilot }; script(2094, 4, a);
         }
+        s->unit = u; s->due = 0; s->team = prop(o, 54); s->side115 = prop(o, 115); s->pilot = pilot;
         if ((s->act || (cls == 234 && side && side != 'n')) && net_host()) {   /* the host's AI runs every unit */
             if (s->act) { int32_t c[1] = { (int32_t)u }; ext(X_CLEARTASKS, 1, c); }
             order(s, u, o, 1);
@@ -1023,6 +1044,79 @@ static void apply_units(void) {
 }
 
 /* Orders that need looking after: hunt/follow follow the player into another unit, patrol moves on. */
+/* "respawn": n (5-600 s, network games, vehicles and turrets the map sets a side for): n seconds after its unit is
+   destroyed the row comes back where the map puts it, as the game's own HAWC regeneration (script 5949) brings a
+   player's HAWC back: script_2527 places the row again (property 11 = its row, its network id), the table
+   points at the new unit (TableSet, so a network message for that id finds it), the side and team come back
+   (script_2094), the normal death handler (2278), the AI's target list (2085) and, on the host, the network
+   update list (5958) and its orders. Every copy does this when its unit dies, and every copy sees the death
+   (the destruction message), so all of them place the same row with the same id. */
+static void respawn_tick(uset_t *s) {
+    uint32_t u = row_unit(s->row), o = object(u);
+    int dead = !o || prop(o, 0) == 270 || u != s->unit;
+    if (!dead) return;
+    DWORD now = GetTickCount();
+    if (!s->due) { s->due = (now + (DWORD)s->respawn * 1000u) | 1u; fprintf(stderr, "[units] row %u destroyed: back in %d s\n", s->row, s->respawn); return; }
+    if ((int32_t)(now - s->due) < 0) return;
+    extern uint32_t gnome_script_ret(uint32_t id, int argc, const int32_t *args);   /* coop.c */
+    uint32_t r = net_row(s->row); int32_t a[8] = { (int32_t)r, (int32_t)us_table, 0, 0, 0, 0, 2, 1 };
+    uint32_t nu = gnome_script_ret(2527, 8, a), no = object(nu);
+    if (no && prop(no, 11) != (int32_t)r) no = 0;                   /* 2527 sets property 11 to the row it placed */
+    s->due = 0;
+    if (!no) { fprintf(stderr, "[units] row %u: could not be placed again\n", s->row); s->respawn = 0; return; }
+    setprop(nu, 47, 2278);
+    uint32_t b[4] = { nu, (uint32_t)s->side115, (uint32_t)s->team, (uint32_t)s->pilot }; script(2094, 4, b);
+    uint32_t sb = SLOT(us_table), blk = sb ? MEM32(sb) : 0;
+    if (blk) MEM32(MEM32(blk) + 4u * (r * MEM32(blk + 0x14u) + 1u)) = nu;     /* TableSet(table, nu, row, 1) */
+    { uint32_t c[1] = { nu }; script(2085, 1, c); }
+    if (G(982) && net_host()) { uint32_t c[1] = { nu }; script(5958, 1, c); }
+    s->unit = nu; s->wp = 0;
+    /* a new unit's task list must be cleared before its first task, as apply_units and the game's own 2240 do:
+       setCurrentTask (RENDER 0x1011B24F) reads it unchecked */
+    if (s->act && net_host()) { int32_t c[1] = { (int32_t)nu }; ext(X_CLEARTASKS, 1, c); order(s, nu, no, 1); }
+    fprintf(stderr, "[units] row %u is back (unit %u, team %d, IFF %d)\n", s->row, nu, prop(no, 54), prop(no, 113));
+}
+
+/* A map with team units (side "team1"-"team4") played as a team deathmatch: a player who comes back (script
+   5948: G748[Random(0, 7)], any of the 8 places) comes back on his own team's side. The first places already
+   follow the player's number (9358: G748[G982 - 1]) as the default teams do (5954: player % 4 without a team
+   chosen in the lobby), so a team map puts team 1's places in the even slots of its spawn rows and team 2's in
+   the odd ones; while 5948 runs, G748 holds only the places of the player's team (team % 2), and gets its own
+   back after. Every copy runs 5948 for a death it sees, the same way. */
+static void team_spawns(int enter) {
+    static uint32_t saved[8]; static int active;
+    if (!enter) { if (active) { for (int i = 0; i < 8; i++) G(748 + i) = saved[i]; active = 0; } return; }
+    if (active || !us_teams || !G(982) || !G(1982) || !G(1983)) return;
+    uint32_t o = object(MEM32(MEM32(RT() + 0x35CFu)));                 /* 5948's L0: the unit that died */
+    if (!o) return;
+    uint32_t mine[8]; int n = 0, par = (int)((uint32_t)prop(o, 54) & 1u);
+    for (int i = par; i < 8; i += 2) if (G(748 + i)) mine[n++] = G(748 + i);
+    if (!n) return;
+    for (int i = 0; i < 8; i++) { saved[i] = G(748 + i); G(748 + i) = mine[i % n]; }
+    active = 1;
+    fprintf(stderr, "[units] team %d's player comes back at one of %d team places\n", prop(o, 54) + 1, n); fflush(stderr);
+}
+
+/* Every copy (each one sees every destruction): units coming back, and cores. */
+static void lives_tick(void) {
+    for (int i = 0; i < nus; i++) {
+        uset_t *s = &us[i];
+        if (s->respawn && us_mp && s->unit && !s->core) respawn_tick(s);
+        if (s->core && !s->lost && us_mp && G(1983) && s->unit && s->side >= '1' && s->side <= '4') {
+            /* "core": true: when it is destroyed its team loses and the others win (script 5991, as King of the
+               Hill ends: every copy decides by its own player's team; every copy sees the destruction) */
+            uint32_t o = object(row_unit(s->row));
+            if (!o || prop(o, 0) == 270 || row_unit(s->row) != s->unit) {
+                s->lost = 1;
+                uint32_t a[2] = { (uint32_t)s->team, 0 };
+                fprintf(stderr, "[units] row %u (team %d's core) destroyed: team %d loses\n", s->row, s->team + 1, s->team + 1);
+                script(5991, 2, a);
+            }
+        }
+    }
+    fflush(stderr);
+}
+
 static void keep_orders(void) {
     for (int i = 0; i < nus; i++) {
         uset_t *s = &us[i];
@@ -1081,10 +1175,50 @@ static void test_destroy(void) {
     fflush(stderr); row = -1;
 }
 
+/* Tests only (gnome_test_env): GNOME_TEST_CALL="<s>:<what>,..." in a mission, <s> seconds after play starts:
+   a script id runs that script with no arguments; "iff" logs property 113 (the IFF code) of the player's unit and
+   of the rows in GNOME_TEST_IFF_ROWS="<first>-<last>"; "dial:<row>" gives the player's unit row <row>'s code,
+   as dialling a code in does. */
+static void test_call(void) {
+    static int n = -1, done; static char what[16][16]; static int when[16]; static DWORD start; static uint32_t table;
+    if (n < 0) {
+        n = 0; const char *e = gnome_test_env("GNOME_TEST_CALL");
+        for (const char *s = e; s && *s && n < 16;) {
+            int sec, len = 0;
+            if (sscanf(s, "%d:%15[^,]%n", &sec, what[n], &len) < 2) break;
+            when[n++] = sec; s += len; if (*s == ',') s++;
+        }
+    }
+    uint32_t t = G(1848);
+    if (!n || done >= n || !t || (int16_t)MEM16(0x1013CF40u) != 1) return;
+    if (t != table) { table = t; start = GetTickCount(); done = 0; }
+    while (done < n && (int32_t)(GetTickCount() - start) >= when[done] * 1000) {
+        const char *w = what[done++];
+        uint32_t me = object(G(973));
+        if (!strcmp(w, "iff")) {
+            int lo = 0, hi = -1; const char *r = gnome_test_env("GNOME_TEST_IFF_ROWS"); if (r) sscanf(r, "%d-%d", &lo, &hi);
+            fprintf(stderr, "[maps] test %ds: player code %d; rows %d-%d:", when[done - 1], me ? prop(me, 113) : -1, lo, hi);
+            for (int i = lo; i <= hi; i++) { uint32_t o = object(tcell(t, (uint32_t)i, 1)); fprintf(stderr, " %d", o ? prop(o, 113) : -1); }
+            fputc('\n', stderr);
+        } else if (!strncmp(w, "dial:", 5)) {
+            uint32_t o = object(tcell(t, (uint32_t)atoi(w + 5), 1));
+            if (me && o) setprop(G(973), 113, prop(o, 113));
+            fprintf(stderr, "[maps] test %ds: the player dials row %s's code %d\n", when[done - 1], w + 5, o ? prop(o, 113) : -1);
+        } else {
+            fprintf(stderr, "[maps] test %ds: runs script %s\n", when[done - 1], w);
+            script((uint32_t)atoi(w), 0, NULL);
+        }
+        fflush(stderr);
+    }
+}
+
 static void units_tick(void) {
     if (units_on < 0) { const char *e = getenv("GNOME_MAP_UNITS"); units_on = !e || atoi(e) != 0; }
     if (!units_on || (int16_t)MEM16(0x1013CF40u) != 1) return;
-    uint32_t t = G(1848), first = t ? tcell(t, 1, 1) : 0;
+    /* the first placed row's unit marks a mission start: row 1 is the player's in a mission, but on a deathmatch
+       map it is the 5th player's place and stays empty in a smaller game */
+    uint32_t t = G(1848), first = 0, rows = t ? trows(t) : 0;
+    for (uint32_t r = 1; r < rows && r < 64u && !first; r++) first = tcell(t, r, 1);
     if (!t || !first) return;
     if (t != us_table || first != us_first) {                       /* a mission (or the same one again) started */
         us_table = t; us_first = first;
@@ -1095,11 +1229,11 @@ static void units_tick(void) {
         return;
     }
     if (!nus) return;
-    if (!net_host()) return;                                        /* only the host runs the computer's units */
     DWORD now = GetTickCount();
     if ((int32_t)(now - us_next) < 0) return;
     us_next = now + 500;
-    keep_orders();
+    lives_tick();
+    if (net_host()) keep_orders();                                  /* only the host runs the computer's units */
 }
 
 /* script_2523(mission, table, environment) is starting: the map's own look, if it has one. */
@@ -1191,8 +1325,9 @@ static void net_ids(void) {
    installations (plus Last Defense's own units) died with 0xC0000374 at mission start, while a 312-row map of
    ground decals played. So right after 5942, the block grows (the same allocator, RTLIB winmalloc, that
    ListCreate used: a block is {count, elements}; RENDER's list table is at 0x1014026C here) to room for every
-   unit a map can name on the network (255) and the players. GNOME_NET_LIST=0 leaves it at 40. */
-enum { NET_LIST = 272 };
+   unit a map can name on the network (255) and the players, with room to spare: a map past that would
+   otherwise crash the host the same way (1024 entries, 4 KB). GNOME_NET_LIST=0 leaves it at 40. */
+enum { NET_LIST = 1024 };
 static void grow_net_list(void) {
     const char *e = getenv("GNOME_NET_LIST");
     if (e && *e == '0') return;
@@ -1215,4 +1350,5 @@ void gnome_mapmod_leave(uint32_t sid) {
     if (!RT()) return;
     if (sid == 5942u) grow_net_list();
     if (sid == 2523u) net_ids();
+    if (sid == 5948u) team_spawns(0);
 }

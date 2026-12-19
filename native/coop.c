@@ -181,6 +181,8 @@ static void send3(int32_t type, int32_t a, int32_t b) {
     buf[0] = (uint32_t)type; buf[1] = (uint32_t)a; buf[2] = (uint32_t)b;
     ext(EXT_NETDPSENDMSG, 4, 0, 1, (int32_t)hle_va(buf), 12);
 }
+/* for mapmod.c: a script's own return value (ExecScript leaves eax unrelated to it) */
+uint32_t gnome_script_ret(uint32_t id, int argc, const int32_t *args) { return vm_call(1, id, argc, args); }
 static uint32_t script(uint32_t id, int argc, ...) {
     int32_t a[12]; va_list ap; va_start(ap, argc);
     for (int i = 0; i < argc && i < 12; i++) a[i] = va_arg(ap, int32_t);

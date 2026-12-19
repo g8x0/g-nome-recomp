@@ -32,7 +32,8 @@ const TERRAIN = new Set([250, 251, 252]);                                       
 // Looks: rows of table 2512 (script 2514): backdrop, palette, fog; column 6 the environment. One per sky picture.
 const LOOKS = [[0, "Desert, sky 1"], [2, "Desert, sky 2"], [3, "Desert, sky 3"], [4, "Ice, sky 1"], [5, "Ice, sky 2"], [6, "Ice, sky 3"],
   [8, "Green, sky 1"], [9, "Green, sky 2"], [10, "Green, sky 3"], [12, "Dark, sky 1"], [13, "Dark, sky 2"], [14, "Dark, sky 3"]];
-const SIDES = [["", "As the game sets it"], ["enemy", "Enemy"], ["friendly", "Friendly"], ["neutral", "Neutral"]];
+const SIDES = [["", "As the game sets it"], ["enemy", "Enemy"], ["friendly", "Friendly"], ["neutral", "Neutral"], ["team1", "Team 1"], ["team2", "Team 2"]];
+const TEAM_COLOURS = { team1: "#4da3ff", team2: "#ffa94d" };
 const ORDERS = [["", "On its own"], ["guard", "Guard here"], ["patrol", "Patrol"], ["hunt", "Hunt the player"], ["follow", "Follow the player"]];
 
 const $ = (s) => document.querySelector(s);
@@ -370,7 +371,8 @@ function readSettings(j) {
   for (const u of Array.isArray(j?.units) ? j.units : []) {
     if (!Number.isInteger(u?.row) || u.row < 1) continue;
     st.extra.units.set(u.row, { side: SIDES.some(([k]) => k && k === u.side) ? u.side : "", do: ORDERS.some(([k]) => k && k === u.do) ? u.do : "",
-      radius: Number.isInteger(u.radius) ? u.radius : 0, path: Array.isArray(u.path) ? u.path.filter((n) => Number.isInteger(n) && n > 0) : [] });
+      radius: Number.isInteger(u.radius) ? u.radius : 0, path: Array.isArray(u.path) ? u.path.filter((n) => Number.isInteger(n) && n > 0) : [],
+      respawn: Number.isInteger(u.respawn) && u.respawn >= 5 && u.respawn <= 600 ? u.respawn : 0, core: u.core === true });
   }
 }
 /** The settings to save: only what differs from the game. */
@@ -381,6 +383,8 @@ function settingsOut() {
     const o = { row }; if (u.side) o.side = u.side; if (u.do) o.do = u.do;
     if (u.radius && (u.do === "guard" || u.do === "patrol")) o.radius = u.radius;
     if (u.do === "patrol" && u.path.length) o.path = u.path.filter((n) => st.rows[n]);
+    if (u.respawn && u.side && st.mission.net && !u.core) o.respawn = u.respawn;
+    if (u.core && u.side?.startsWith("team")) o.core = true;
     units.push(o);
   }
   const out = {};
@@ -388,7 +392,7 @@ function settingsOut() {
   if (units.length) out.units = units;
   return out;
 }
-const unitOf = (i) => st.extra.units.get(i) ?? { side: "", do: "", radius: 0, path: [] };
+const unitOf = (i) => st.extra.units.get(i) ?? { side: "", do: "", radius: 0, path: [], respawn: 0, core: false };
 function setUnit(i, f) {
   remember();
   const u = { ...unitOf(i), path: [...unitOf(i).path] }; f(u);
@@ -540,7 +544,7 @@ function drawOverlay() {
   for (const [i, u] of st.extra.units) {                              // side: a coloured ring under the unit
     const r = st.rows[i]; if (!u.side || !r || r[6]) continue;
     const p = P(r[2], r[3]); if (!p) continue;
-    octx.strokeStyle = u.side === "enemy" ? "#ff5a4d" : u.side === "friendly" ? "#5ad27a" : "#d0d0d0"; octx.lineWidth = 2;
+    octx.strokeStyle = u.side === "enemy" ? "#ff5a4d" : u.side === "friendly" ? "#5ad27a" : TEAM_COLOURS[u.side] ?? "#d0d0d0"; octx.lineWidth = 2;
     octx.beginPath(); octx.arc(p[0], p[1], 9, 0, 7); octx.stroke();
   }
   if (st.drag?.kind === "box") { const d2 = st.drag; octx.strokeStyle = "#c8ff3c"; octx.setLineDash([4, 3]); octx.strokeRect(Math.min(d2.x, d2.x2), Math.min(d2.y, d2.y2), Math.abs(d2.x2 - d2.x), Math.abs(d2.y2 - d2.y)); octx.setLineDash([]); }
@@ -608,7 +612,7 @@ async function restore(json) {
 function remember() { st.undo.push(snapshot()); if (st.undo.length > 200) st.undo.shift(); st.redo = []; changed(); }
 function undo() { if (!st.undo.length) return; st.redo.push(snapshot()); restore(st.undo.pop()); }
 function redo() { if (!st.redo.length) return; st.undo.push(snapshot()); restore(st.redo.pop()); }
-function refresh() { list(); inspect(); draw(); }
+function refresh() { list(); inspect(); draw(); if (st.mission && netShortfall() !== shortShown) banner(st.hinted); }
 function selection() { const s = new Set(st.multi); if (st.sel > 0) s.add(st.sel); return [...s].filter((i) => i > 0 && st.rows[i]); }
 function select(i, add = false) {
   if (add && i > 0) { if (st.multi.has(i) || i === st.sel) { st.multi.delete(i); if (st.sel === i) st.sel = [...st.multi][0] ?? -1; } else { if (st.sel > 0) st.multi.add(st.sel); st.multi.add(i); st.sel = i; } }
@@ -718,15 +722,19 @@ function unitPanel(i, c) {
   const route = u.path.map((n) => (st.rows[n] ? `row ${n}` : null)).filter(Boolean);
   return `<h4>What it does</h4>
     <p class="hint">${esc(unitDefault(c))}</p>
-    <label>Side <select id="uSide">${opt(SIDES, u.side)}</select></label>
+    <label>Side <select id="uSide">${opt(net ? SIDES : SIDES.filter(([k]) => !k.startsWith("team")), u.side)}</select></label>
     ${orders.length > 1 ? `<label>Orders <select id="uDo">${opt(orders, u.do)}</select></label>` : ""}
     ${u.do === "guard" || u.do === "patrol" ? `<label title="How far it looks for something to attack">Range <input id="uRad" type="number" step="250" min="500" max="20000" value="${u.radius || (c.cls === 234 ? 2000 : 3000)}"></label>` : ""}
     ${u.do === "patrol" ? `<p class="hint">Route: ${route.length ? route.map(esc).join(" &rarr; ") + (route.length > 1 ? ", then round again" : ", and it waits there") : "none yet: it guards where it stands"}. It stops to fight anything it sees on the way. Units drive straight from point to point: keep rivers and ridges out of the way, or use a bridge.</p>
       <div class="row"><button id="uWay" class="${st.route === i ? "on" : ""}">${st.route === i ? "Done adding" : "Add waypoints&hellip;"}</button>${route.length ? `<button id="uClear">Clear route</button>` : ""}</div>` : ""}
-    ${net && (u.side || u.do) ? `<p class="hint">Network game: the host's computer runs it. Enemy fights every player; friendly counts as neutral there, because the players have no one side. Hunt and follow go for the nearest player.</p>` : ""}`;
+    ${net && u.side && !u.core ? `<label title="In a network game, it comes back where you put it this long after it is destroyed (5 to 600 seconds)">Back after (s) <input id="uBack" type="number" min="0" max="600" step="5" value="${u.respawn || 0}"></label>` : ""}
+    ${net && u.side?.startsWith("team") ? `<label class="check" title="Team Play: when it is destroyed, its team loses the game and the other team wins"><input id="uCore" type="checkbox" ${u.core ? "checked" : ""}> Its team loses when it is destroyed</label>` : ""}
+    ${net && (u.side || u.do) ? `<p class="hint">Network game: the host's computer runs it. Enemy fights every player; friendly counts as neutral there, because the players have no one side. Team 1 and Team 2 fight for those teams of a team game (Team Play on): they carry the team's IFF code, so they attack the other team's players, turrets and units. Hunt and follow go for the nearest player.${u.respawn ? " It comes back " + u.respawn + " s after it is destroyed, with its orders." : ""}</p>` : ""}`;
 }
 function bindUnit(i) {
   $("#uSide").onchange = (e) => setUnit(i, (u) => { u.side = e.target.value; });
+  if ($("#uCore")) $("#uCore").onchange = (e) => setUnit(i, (u) => { u.core = e.target.checked; });
+  if ($("#uBack")) $("#uBack").onchange = (e) => setUnit(i, (u) => { const v = Math.round(Number(e.target.value) || 0); u.respawn = v < 5 ? 0 : Math.min(600, v); });
   if ($("#uDo")) $("#uDo").onchange = (e) => setUnit(i, (u) => { u.do = e.target.value; if (u.do !== "patrol") { u.path = []; if (st.route === i) st.route = -1; } });
   if ($("#uRad")) $("#uRad").onchange = (e) => setUnit(i, (u) => { u.radius = Math.max(500, Math.min(20000, Math.round(Number(e.target.value) || 0))); });
   if ($("#uWay")) $("#uWay").onclick = () => { st.route = st.route === i ? -1 : i; inspect(); status(st.route === i ? "Click the map to add waypoints in order (each is an invisible trigger zone). Esc or Done stops." : ""); };
@@ -771,10 +779,32 @@ function mapinfo() {
   $("#share").onclick = share;
   $("#mLook").onchange = (e) => setLook(e.target.value);
 }
+// A network game names objects by row in one byte (ids 1-255). Ground decals, rocks, trees, triggers and markers are
+// never named (script 2283, which gives an object damage zones, is never run for them), so the game trades added rows
+// that can be named at 256 and past with added never-named rows below 256 (native/mapmod.c net_ids). What can't trade
+// shares an id with another object, and players see different things destroyed.
+const NEVER_NAMED = new Set([250, 251, 252, 253, 255, 500, 551, 552, 553, 570]);
+function netShortfall() {
+  const m = st.mission;
+  if (!m?.net || st.rows.length <= 256) return 0;
+  const base = st.orig?.length ?? st.rows.length;
+  const named = (i) => { const r = st.rows[i], c = r && !r[6] && st.catalog[r[0]]; return !!c && !NEVER_NAMED.has(c.cls); };   // col 6: not placed
+  let over = 0, free = 0;
+  for (let i = Math.max(256, base); i < st.rows.length; i++) if (named(i)) over++;
+  for (let i = base; i < 256; i++) if (!named(i)) free++;
+  return Math.max(0, over - free);
+}
+let shortShown = 0;
 function banner(edited = false) {
   const el = $("#banner"), m = st.mission;
   el.className = ""; el.innerHTML = "";
   if (!m) return;
+  const short = netShortfall(); shortShown = short;
+  if (short) {
+    el.className = "on";
+    el.innerHTML = `<span><b>Too many units and buildings for network play.</b> A network game can tell about 255 of them apart, so ${short} of this map's would share an id with another and players would see different things destroyed. Remove ${short} units, turrets or buildings (decals, rocks and trees don't count).</span>`;
+    return;
+  }
   if (m.kind === "shipped" && (edited || st.override)) {
     el.className = "on";
     el.innerHTML = m.net

@@ -115,11 +115,34 @@ own units. A pop-up turret then stays shut. Tested in 1-3 with three enemy pop-u
 with a different code they opened and attacked the passing HAWC; with the player's code they never did. Two
 limits: a pilot **on foot** is judged by team, not by IFF code, so turrets still fire at you outside a vehicle;
 and when a mission sounds the alarm it changes only its own units' codes (1-3 re-codes the convoy), so your
-added units stay quiet unless a script mod changes them too.
+added units stay quiet unless a script mod changes them too. The **Convoy: the turret field** mod in the Mod
+browser does exactly that: twelve pop-up turrets guard the road to the motor pool, they go quiet once you dial
+in the convoy's code, and its copy of the alarm script (8793) re-codes them with the convoy, so blowing your
+cover wakes the whole field.
 
 In a network game the host's computer runs every unit, as the game always does. *Enemy* fights every player
 there, and *Friendly* counts as neutral, because players don't share one side. *Hunt* and *Follow* go for the
 nearest player.
+
+### Team maps: lanes, towers and a base to destroy
+
+On a network map, **Side** also offers *Team 1* and *Team 2*. Host with **Deathmatch** and **Team Play** on, and
+those units fight for that team: they leave its players alone and attack the other team. Two more settings:
+
+- **Back after (s)**: when the unit is destroyed it is rebuilt where it started, with the same
+  side and orders, after that many seconds (like HAWC Regeneration, but for any unit). Leave it at 0 for units that
+  stay dead.
+- **Its team loses when it is destroyed** (team units): make one building each team's headquarters. Destroy
+  the other team's and you win.
+
+Players come back on their own team's side too: team 1 at the start places in the even slots (start 0, 2, 4,
+6), team 2 at the odd ones. With two players the host is team 1 and the joiner team 2; with more, choose Team 1
+or Team 2 for each player in the lobby (by default players 3 and 4 get teams 3 and 4, which the map's units
+treat as enemies).
+
+**Three Lanes** (in the Mod browser) is the example: Merc against Darken on Fields of Fire, three lanes with two
+towers each, two HAWCs per lane per side marching on the enemy base and coming back 40 seconds after they fall,
+and a headquarters at each end. Open it in the editor to see how it is made.
 
 Units drive straight at where they are going: they don't find a way round. A river or a ridge in between
 stops them (on Hell on Ice a hunter paced the river bank opposite its target). Leave a clear run, or a bridge in
@@ -301,6 +324,9 @@ change it.
 **Can I change the ground or the sky?** Yes: **Look** in the **This map** panel (see
 [Sky, colours and ground](#sky-colours-and-ground)). You can't paint the ground or make hills: the game has
 one ground pattern per environment and no heights.
+
+**My team units fight everyone.** Team sides need **Team Play** on when you host; without it they fight
+like *Enemy*.
 
 **I added an enemy HAWC but it helps me.** Added units join your side in a mission. Select it and set
 **Side** to *Enemy* (see [Sides and orders](#sides-and-orders)).

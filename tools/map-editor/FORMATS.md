@@ -212,7 +212,17 @@ differs from the game.
   after the mission's setup: enemy = the mission's enemy team (the commonest team among its computer units
   that does not share the player's IFF code); friendly = the player's side and team; neutral = IFF code 0,
   which script 2080 never treats as hostile. Network games: enemy = team 6 (fights every player), friendly
-  counts as neutral (players have no one side).
+  counts as neutral (players have no one side). `team1`-`team4` (network maps): that team's side and IFF code
+  (`script_2094(unit, t, t, pilot)`; players get `G1225[team]` the same way, script 5939), for team games with
+  **Team Play** on. While a team map's player comes back (5948, which picks `G748[Random(0, 7)]`), `G748` holds
+  only the places of his team, by slot parity (team 1 the even slots, team 2 the odd ones: the first places
+  follow the player's number, 9358, as the default teams do, 5954).
+- `respawn` (network maps, 5-600 seconds): when the unit is destroyed, it comes back after that many seconds
+  at its row, as **HAWC Regeneration** brings back empty HAWCs (5949): `script_2527(row, table, 0,0,0,0, 2, 1)`,
+  the same side and team, `TableSet(table, unit, row, 1)`, `script_2085`, and on the host 5958 and its orders.
+  Every copy does it, as every copy runs 5949.
+- `core: true` (team sides): when it is destroyed, its team loses and the others win, as King of the Hill
+  ends: `script_5991(team, 0)` on every copy, each deciding by its own player's team.
 - `do`: `guard` (task 2024 around where it stands, `radius` default 3000, pop-up turrets 2000),
   `hunt` (2019 attack on the player, re-aimed when the player changes vehicle), `follow` (2018 on the player,
   1000 away), `patrol` (2016 "go to" each `path` row in turn, round and round; between waypoints it runs the

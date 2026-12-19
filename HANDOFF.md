@@ -6,6 +6,24 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## Team maps and two mods (2026-12-19, 0.1.28)
+
+- **Unit settings** (`native/mapmod.c`, map.json `units`): side `team1`-`team4` (script_2094(u, t, t, pilot)),
+  `respawn` 5-600 s (respawn_tick: 2527 re-place, 2094, TableSet, 2085, host 5958 + clear tasks + orders; every
+  copy, as 5949 HAWC Regeneration), `core: true` (5991(team, 0) on every copy). lives_tick runs on every copy,
+  keep_orders on the host only. team_spawns: while 5948 runs, G748 holds only the player's team's places (parity).
+  mapmod's `script()` returns eax, NOT the script's value: use coop.c `gnome_script_ret` (vm_call) when the
+  result matters (2527's unit: the eax version handed back garbage and clearTaskList/setCurrentTask crashed).
+  Mission start is now the first placed row (row 1 is an empty player place on deathmatch maps).
+- Tested two-copy on Three Lanes (team play): lanes fight, 12 HAWCs die and come back on both copies with the
+  right IFF, GNOME_TEST_DESTROY_ROW=20 (team 2's HQ) ends the game on both, GNOME_TEST_DIE players come back at
+  their team's places; missions 1-1/1-3 (turret pack)/2-2/4-5 0 faults.
+- Editor: Team 1/2 sides (network maps), Comes back after, core checkbox; online-limit warning (netShortfall).
+- Mods (release assets, `mods/index.json`): `three-lanes` (maps) and `convoy-turret-field` (pack: 8796 with 12
+  pop-up turrets rows 111-122, Text.txt, Scripts/8793.gns = the alarm plus re-coding rows 111-122). Fields of
+  Fire's scripts read base rows 17-40 by number (9413 etc.): Three Lanes moves them, never deletes them.
+- `GNOME_TEST_CALL="<s>:iff|dial:<row>|<script>,..."` (test-only) for IFF checks.
+
 ## Decomp-driven fixes (2026-12-18, released in 0.1.27)
 
 - **Text mods** (`native/scriptmod.c` gnome_const_str; `tools/patch_lift.py` routes RTLIB32 ResGetConstStr
@@ -19,7 +37,7 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 - **Network update list overflow (1997 bug, host crash)**: script 5942 makes G1987 with ListCreate(40); 5957 on
   the host adds every vehicle/installation (class 100-230, 232, 234); ListSetElem (RENDER 0x10112E29) has no
   bounds check -> heap corruption 0xC0000374 at mission start with > ~39 of them. mapmod grows the block after
-  5942 to 272 (RENDER list table 0x1014026C here, RTLIB winmalloc/winfree = sub_1002B72A/B6C1). GNOME_NET_LIST=0
+  5942 to 1024 (RENDER list table 0x1014026C here, RTLIB winmalloc/winfree = sub_1002B72A/B6C1). GNOME_NET_LIST=0
   off. Repro: Last Defense + 32 gun towers (catalog 114) crashed the host every time; fixed run plays to the end.
 - **Network ids past row 255** (`mapmod.c` net_ids after 2523): NETGN sends object ids (property 11 = row) as one
   byte; receivers do TableGet(G1848, id, 1). Only units (class < 240) and objects with damage zones (prop 85, set

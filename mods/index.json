@@ -1,5 +1,34 @@
 {
   "format": 1,
   "title": "G-Nome community mods",
-  "mods": []
+  "mods": [
+    {
+      "id": "three-lanes",
+      "name": "Three Lanes",
+      "kind": "maps",
+      "version": "1.0.0",
+      "author": "G-Nome",
+      "description": "Team deathmatch lane battle on Fields of Fire: Merc vs Darken, three lanes of towers, HAWCs that march on the enemy base and come back 40 seconds after they fall, and a headquarters at each end. Host with Deathmatch and Team Play on.",
+      "min_gnome": "0.1.28",
+      "download": {
+        "url": "https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/three-lanes.zip",
+        "sha256": "264b52eb3d05d9c697e1e2047c984de7840798e8cbb9d88983a323c4cc6071af",
+        "size": 94803
+      }
+    },
+    {
+      "id": "convoy-turret-field",
+      "name": "Convoy: the turret field",
+      "kind": "pack",
+      "version": "1.0.0",
+      "author": "G-Nome (idea: DarthBotto)",
+      "description": "Mission 1-3: twelve pop-up turrets guard the road to the motor pool. Dial in the convoy's IFF code and they go quiet; blow your cover and the alarm wakes the whole field.",
+      "min_gnome": "0.1.28",
+      "download": {
+        "url": "https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/convoy-turret-field.zip",
+        "sha256": "362460b5740394e65cce0546434a9f528d998aa49d41cf4b029ba79082279003",
+        "size": 1823
+      }
+    }
+  ]
 }
