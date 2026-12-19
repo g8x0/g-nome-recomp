@@ -52,6 +52,7 @@ Something broke? In the launcher, **Tools > Make a bug report**, then [open an i
 
 ## What's new
 
+- **0.1.27**: a fix for a **1997 crash** that took the host down at the start of any network game with more than 40 tanks, HAWCs and turrets (big custom maps, and co-op missions), **big maps online** (more than 255 objects stay in sync between players), room for **32 new maps** in the setup list, and **text mods**: change mission objectives, mission names and labels with a `Text.txt` ([how](MODDING.md#text-objectives-mission-names-labels)).
 - **0.1.26**: **[RecompLauncher](https://recomplauncher.com) support**: add G-Nome there, give it your CD's `.cue` dump, and it sets the game up and plays it, with its main settings on the game's page. Nothing changes for the normal download.
 - **0.1.25**: **wide-screen menus** for 2D art mods (a 16:9 menu frame now fills the screen in True widescreen), a fix for menu art that let bits of the original menu show through at every edge, the modding guide first on the launcher's **Mods** page, and `tools/gnome_art.py`, which makes ready-to-paint wide-screen canvases and checks your art folder ([how](MODDING.md#wide-screen-menus-cockpits-and-huds)).
 - **0.1.24**: the **public game list** is live (host with *Multiplayer > List my game publicly*, find games with *Tools > Browse public games*), and the on-foot **pilot health readout** can be turned off (*Gameplay > Pilot health on screen*).
