@@ -6,6 +6,32 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## Model mod showcase: GN-HAWC Mk II (2026-12-19, no game release)
+
+- **Bug found and fixed in tools/gnome_models.py:** a new texture in a model mod drew plain WHITE in game unless
+  it was exactly 128 x 128 (256 x 256 and 16 x 16 both failed; every game texture is 128 wide). `fit_size` now
+  always returns 128 x 128. Plain-colour materials draw washed out in the 8-bit renderer: use small one-colour
+  textures (MODDING.md says so).
+- **import now writes a texture pack too:** each new texture's full-size picture goes to
+  `Textures\Replace\<glb name>\<FNV-1a 64>_128x128.png` (`texture_hash`, same as texmod.c's names, verified
+  against the game's export), so Hardware 3D draws model mods in full colour at any size.
+- **import no longer copies the model's whole stock texture list** into the `.texl`: only the game textures the
+  new model still uses (BLACKMAP for shadows). Mods made before shipped the game's HBL1A* artwork; shareable now.
+  Tested in game: all 14 files load, no faults, both renderers.
+- **Mod:** `hawc-mk2.zip` (pack: Models\Mods\hawc-mk2 for 2583-2596, Textures\Replace\hawc-mk2) on the v0.1.28-beta
+  release and in mods/index.json; videos hawc-mk2-orbit.mp4 / hawc-mk2-fight.mp4 are release assets too.
+  Scripts that made it: tools/examples/hawc-mk2 (Blender bpy + PIL; Poly Haven CC0 textures not committed).
+  Sentry LOD part mapping: middle 2589/91/93 = feet part12/13 (toes merged), gun 14/15, shadows 16-18; far 2595
+  = same without shadows.
+- **Test hooks in native/freecam.c** (gnome_test_env, hidden test desktop only): `GNOME_TEST_PHOTO_POSE=x,y,z,yaw,pitch`
+  starts photo mode at a pose; `GNOME_TEST_SPECTATE` takes a 4th number (orbit degrees/s) and 5th/6th x,z (follow
+  the unit nearest that point); `GNOME_TEST_CAPTURE=<dir>[,frames]` saves every presented frame while following as
+  `f<n>_<timeGetTime>.bmp` (~6 MB each at 1080p). Videos: ffmpeg concat with per-frame durations from the names,
+  crop 1440:1080:240:0. Sound: record WASAPI loopback (python `soundcard`) with PCRECOMP_MUTE=0, log timeGetTime at
+  record start, offset = first frame ms - that.
+- Fight setup used: 1-3 table override with 4 trigger rows (catalog 32) as a patrol route for row 2 (friendly,
+  radius 3000) and row 3 enemy guard: they fight.
+
 ## Team maps and two mods (2026-12-19, 0.1.28)
 
 - **Unit settings** (`native/mapmod.c`, map.json `units`): side `team1`-`team4` (script_2094(u, t, t, pilot)),

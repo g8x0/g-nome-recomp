@@ -252,8 +252,19 @@ walker, `export all` everything; `--bind-pose` gives the raw joint pose instead 
 
 **4. Import.** `python tools\gnome_models.py import work\2583.glb --id 2583` writes the mod to
 `GNome Data\Models\Mods\2583\` (`2583.modl`, and `2584.texl` when textures changed). Give several ids to use it
-for every colour: `--id 2583,2585,2587` (each keeps its own colours where you did not paint). The middle and far
-models have fewer parts; export and edit those separately if you want the change to show at a distance.
+for every colour: `--id 2583,2585,2587` (each keeps its own colours where you did not paint).
+
+Every new texture is written twice: an 8-bit 128 x 128 copy in the game palette inside the mod (what the
+Original renderer draws), and your picture **at its own size and in full colour** as a texture pack in
+`GNome Data\Textures\Replace\<file name>\`, which Hardware 3D draws instead. Paint at 1024 x 1024 or more and
+that is what players see. The `.texl` keeps only the game's own textures your model still uses (usually just
+`BLACKMAP.BMP`, the shadows), so the mod carries none of the game's artwork and can be shared.
+
+The middle and far models have fewer parts and number some of them differently; export one (`export 2589`) to
+see its parts, rename your objects to match and import it too, or a unit far away still shows the old model.
+For the Sentry HAWC: the middle models (2589/2591/2593) have no separate toes (`part12`/`part13` are the feet,
+make the toes children of them), the chin gun is `part14`/`part15` and the three shadows `part16`-`part18`; the
+far model (2595) is the same without shadows.
 
 **5. Play.** Open the LAB or start a mission. The log says
 `[model-mods] resource 2583 (type 7) from ...\2583.modl`. The *Model mods* setting on the Mods page turns them all off
@@ -261,12 +272,40 @@ models have fewer parts; export and edit those separately if you want the change
 going back to the LAB shows a new version.
 
 Rules the tool checks for you: the parts must be the original's (`part1` to `partN`, none missing; `--force`
-skips the check, and the animations then move the wrong pieces), textures become 8-bit in the game palette
-(up to 256 x 256, sizes rounded to powers of two), and polygons need at most one texture each.
+skips the check, and the animations then move the wrong pieces), the game's copy of each texture is 128 x 128
+(every game texture is 128 wide; a bigger or smaller one draws plain white, so the tool always scales), and
+polygons need at most one texture each.
+
+Use textures for colours too. A material with only a colour and no picture comes out washed out in the 8-bit
+renderer (its palette shading is built for textures), so give a plain part a small one-colour image instead:
+a 64 x 64 swatch is plenty.
 
 What a model mod does not change: collision boxes and the size the game thinks a unit is, speed, armour and
 weapons (those are in the unit's setup script, see *Scripts* below), and the name in the LAB. A brand-new unit
 next to the existing ones is not possible yet.
+
+### Showcase: the GN-HAWC Mk II
+
+![The GN-HAWC Mk II in mission 1-3, Hardware 3D with its full-colour textures](docs/screenshots/models/hawc-mk2-game.jpg)
+
+A modern Sentry HAWC built for this guide in Blender 5.3 and put in the game with the steps above: about
+4,750 vertices against the original's 512, 17 moving parts on the original skeleton, so it walks, turns, fights
+and blows up with the game's own animations and effects. The armour is a CC0 photo texture (Poly Haven, by Rob
+Tuytel) with painted panel lines, rivets, wear, hazard stripes and a unit number, at 1024 x 1024; missile pods,
+twin autocannons, a six-barrel chin gun, a reactor with heat sinks and pistons at every leg joint are all
+geometry. It replaces all seven Sentry models (close, middle and far, in every colour).
+
+| | |
+|---|---|
+| ![Fighting a Tactical Defense HAWC](docs/screenshots/models/hawc-mk2-fight.jpg) | ![Cycles render in Blender](docs/screenshots/models/hawc-mk2-render.jpg) |
+| *In a fight (mission 1-3, given orders with the map editor's Sides and orders)* | *The same model rendered in Blender* |
+| ![The palette copy in Hardware 3D without the texture pack](docs/screenshots/models/hawc-mk2-palette.jpg) | ![The Original renderer](docs/screenshots/models/hawc-mk2-original-renderer.jpg) |
+| *Without its texture pack: the 128 x 128 palette copies* | *The 1997 Original renderer, 640 x 480* |
+
+Videos: [walking, the camera circling it](https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/hawc-mk2-orbit.mp4)
+and [a fight, with the game's sound](https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/hawc-mk2-fight.mp4).
+Install it from the Mod browser (*GN-HAWC Mk II*); `tools/examples/hawc-mk2/` has the Blender and texture scripts
+that made it, to read or start from.
 
 ---
 

@@ -68,7 +68,10 @@ the rows, **bottom row first**. Ops: `00` end of row, `01-7F n v` run of n, `80-
 n literals. ResExpandBitmapRec (RTLIB32 0x100452E3 -> 0x100480D0) ignores the offset table: it reads rows back
 to back into a bottom-up DIB and stops at an empty row, so the data must **end with one extra 0** (every game
 bitmap does). A list without it corrupts the heap (0xC0000374 shortly after). Pictures 128 x 256 are two square
-frames, the team colour variants. Pixels are indices in the game palette (colours 10-185 are the same in every
+frames, the team colour variants. **Every picture is 128 wide**: a new texture of 256 x 256 or 16 x 16 in a mod's list is
+drawn plain white in both renderers (tested 2026-12-19), so gnome_models.py writes 128 x 128 and puts the
+full-size picture in a texture pack (texmod.c names it by the FNV-1a 64 of width, height and the indices, top
+row first). Pixels are indices in the game palette (colours 10-185 are the same in every
 world; 186-245 change with the terrain).
 
 ## FRME (type 4)

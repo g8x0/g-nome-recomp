@@ -29,6 +29,20 @@
         "sha256": "362460b5740394e65cce0546434a9f528d998aa49d41cf4b029ba79082279003",
         "size": 1823
       }
+    },
+    {
+      "id": "hawc-mk2",
+      "name": "GN-HAWC Mk II",
+      "kind": "pack",
+      "version": "1.0.0",
+      "author": "G-Nome",
+      "description": "A modern Sentry HAWC made in Blender: nine times the detail of the 1997 model, 1024 x 1024 full-colour textures (Hardware 3D; the Original renderer gets 8-bit copies), missile pods, twin autocannons and a six-barrel chin gun. Replaces every Union Sentry HAWC, close and far, and walks, fights and blows up with the game's own animations. Armour texture: Poly Haven (CC0, Rob Tuytel).",
+      "min_gnome": "0.1.28",
+      "download": {
+        "url": "https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/hawc-mk2.zip",
+        "sha256": "1a15fb27568db66bf1fb7f5de7284aa0a22af4980e9e9760d8d2f52a31eea469",
+        "size": 5948520
+      }
     }
   ]
 }

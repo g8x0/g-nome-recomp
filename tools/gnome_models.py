@@ -891,14 +891,20 @@ def quantiser(palette):
     return q
 
 
+def texture_hash(px, w, h):
+    """texmod.c's texture name: FNV-1a 64 over width, height and the 8-bit indices, top row first."""
+    x = 14695981039346656037
+    x = ((x ^ w) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    x = ((x ^ h) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    for b in px:
+        x = ((x ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return x or 1
+
+
 def fit_size(w, h):
-    """Power-of-two sides, at most 256 (RenderWare 2's software rasteriser wants them)."""
-    def p2(n):
-        k = 1
-        while k * 2 <= min(n, 256):
-            k *= 2
-        return max(k, 8)
-    return p2(w), p2(h)
+    """Always 128 x 128 (frames stack below): every game texture is 128 wide (128 x 256 is two frames, even the
+    plain black shadow is 128 x 128), and a 256 x 256 one is drawn plain white in game (tested 2026-12-19)."""
+    return 128, 128          # smaller ones (16 x 16 tested) are drawn white as well
 
 
 def to_indices(w, h, rgba, palette, frames=1):
@@ -955,6 +961,7 @@ def import_gltf(game, path, targets, force=False, log=print):
         return None
 
     out = {}
+    packs = {}
     for tid in targets:
         if game.type(tid) not in (7, 8):
             raise ImportError_(f'resource {tid} is not a model')
@@ -989,6 +996,11 @@ def import_gltf(game, path, targets, force=False, log=print):
             frames = frames_hint
             tw, th, px = to_indices(w, h, rgba, game.palette, frames)
             new_tex.append((name, tw, th, px))
+            # The full-colour picture as a texture-pack replacement (Hardware 3D draws it at its own size instead of
+            # the 128 x 128 palette copy). Named like texmod.c names the game's frame: FNV-1a 64 of size + indices.
+            fw = tw
+            hsh = texture_hash(px[:fw * fw], fw, fw)
+            packs[f'{hsh:016X}_{fw}x{fw}.png'] = png_rgba(w, h, rgba)
             log(f'  new texture {name}: {j["images"][ii].get("name", "image " + str(ii))} {w}x{h} -> {tw}x{th}')
             tex_for_image[ii] = (TEXTURE_DIR + name, name)
             return tex_for_image[ii]
@@ -1101,10 +1113,24 @@ def import_gltf(game, path, targets, force=False, log=print):
         log(f'model {tid}: {len(clumps)} clumps, {oparts} parts, {nv} vertices, {nf} triangles'
             + (f', {len(new_tex)} new texture(s)' if new_tex else ''))
         if new_tex:
-            lst = game.read(tid + 1) if game.type(tid + 1) == 2 else b''
+            # Keep only the game's own textures this model still uses (often just BLACKMAP for the shadows): a mod
+            # then carries none of the game's artwork it does not need, so it can be shared.
+            used = {dict(s)['texture'].replace('\\', '/').rsplit('/', 1)[-1].upper() for c in clumps for _, s in c.faces if dict(s)['texture']}
+            lst, src = b'', game.read(tid + 1) if game.type(tid + 1) == 2 else b''
+            o = 0
+            while o + 12 <= len(src):
+                tag, size, pl = struct.unpack_from('<3I', src, o)
+                if tag != 61:
+                    break
+                nm = src[o + 12:o + 12 + pl].rstrip(b'\0').decode('latin-1').replace('\\', '/').rsplit('/', 1)[-1].upper()
+                if nm in used:
+                    lst += src[o:o + 4 + size]
+                o += 4 + size
             for name, w, h, px in new_tex:
                 lst += texture_record(TEXTURE_DIR + name, rle_bitmap(w, h, px, tid + 1))
             out[f'{tid + 1}.texl'] = lst
+    for name, data in packs.items():
+        out['pack/' + name] = data
     return out
 
 # ----------------------------------------------------------------------------- command line
@@ -1159,10 +1185,18 @@ def cmd_import(game, a):
     except ImportError_ as e:
         raise SystemExit(f'error: {e}')
     out = Path(a.output or (user_data(a.user_data) / 'Models' / 'Mods' / Path(a.file).stem))
+    tex = Path(a.output) / 'Textures' if a.output else user_data(a.user_data) / 'Textures' / 'Replace' / Path(a.file).stem
     out.mkdir(parents=True, exist_ok=True)
+    npack = 0
     for name, data in files.items():
+        if name.startswith('pack/'):
+            tex.mkdir(parents=True, exist_ok=True); (tex / name[5:]).write_bytes(data); npack += 1
+            continue
         (out / name).write_bytes(data)
         print(f'wrote {out / name} ({len(data)} bytes)')
+    if npack:
+        print(f'wrote {npack} full-colour texture(s) to {tex}: Hardware 3D draws these at their own size '
+              '(Texture packs on); the Original renderer uses the 128 x 128 palette copies in the model mod.')
     print('The game reads model mods when it loads a model: open the LAB or start a mission (GNOME_MODEL_MODS=0 turns them off).')
 
 

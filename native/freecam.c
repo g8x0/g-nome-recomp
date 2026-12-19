@@ -104,13 +104,23 @@ static int32_t follow_owner; static float orbit_yaw, orbit_pitch = -0.30f, follo
 static float follow_part = 1;          /* how much of follow_dist the eye has: walls pull it in (clear_part) */
 static int last_hit = -1;
 static HWND view_hwnd;
-/* GNOME_TEST_SPECTATE=yaw,pitch,dist (hidden test desktop only): F8 works in single player, and Space follows
-   the unit nearest the player's (the player's own is the view object, never drawn) at that orbit (degrees,
-   units); each further Space turns the orbit 45 degrees. */
-static int test_on = -1; static float test_yaw, test_pitch = -17, test_dist = 1.6f; static uint32_t test_unit;
+/* GNOME_TEST_SPECTATE=yaw,pitch,dist[,deg/s] (hidden test desktop only): F8 works in single player, and Space
+   follows the unit nearest the player's (the player's own is the view object, never drawn) at that orbit (degrees,
+   units); each further Space turns the orbit 45 degrees. Two more numbers x,z (world units, after the fourth)
+   follow the unit nearest that point instead. A fourth number turns the orbit by itself (degrees a
+   second), for showreels. GNOME_TEST_CAPTURE=<folder>[,frames] then saves every presented frame while following
+   (Hardware 3D, no overlay) as f<n>_<ms>.bmp, the game's millisecond clock in the name so the frames can be put
+   back at their real times (tools: ffmpeg concat with those durations); default 1800 frames. */
+static int test_on = -1; static float test_yaw, test_pitch = -17, test_dist = 1.6f, test_rate, test_at[2]; static int test_at_on; static uint32_t test_unit;
 static int test_spec(void) {
-    if (test_on < 0) { const char *e = gnome_test_env("GNOME_TEST_SPECTATE"); test_on = e && *e; if (test_on) sscanf(e, "%f,%f,%f", &test_yaw, &test_pitch, &test_dist); }
+    if (test_on < 0) { const char *e = gnome_test_env("GNOME_TEST_SPECTATE"); test_on = e && *e; if (test_on) test_at_on = sscanf(e, "%f,%f,%f,%f,%f,%f", &test_yaw, &test_pitch, &test_dist, &test_rate, &test_at[0], &test_at[1]) == 6; }
     return test_on;
+}
+static char cap_dir[MAX_PATH]; static int cap_on = -1, cap_max = 1800, cap_n;
+static int capture_on(void) {
+    if (cap_on < 0) { const char *e = gnome_test_env("GNOME_TEST_CAPTURE"); cap_on = e && *e;
+        if (cap_on) { lstrcpynA(cap_dir, e, MAX_PATH); char *c = strrchr(cap_dir, ','); if (c) { *c = 0; cap_max = atoi(c + 1); } CreateDirectoryA(cap_dir, NULL); } }
+    return cap_on;
 }
 
 int gnome_freecam_enabled(void) {
@@ -192,6 +202,12 @@ static void pose_from_camera(uint32_t cam) {
     uint32_t me = object(G(973));
     fprintf(stderr, "[freecam] start at %.1f %.1f %.1f yaw %.1f pitch %.1f (left sign %+.0f); player unit at %.1f %.1f %.1f\n", pos[0], pos[1], pos[2],
             yaw * 180 / PI, pitch * 180 / PI, game_left_sign, me ? *fv(me + 0x0C) : 0, me ? *fv(me + 0x10) : 0, me ? *fv(me + 0x14) : 0);
+    /* test runs: GNOME_TEST_PHOTO_POSE="x,y,z,yaw,pitch" (degrees) starts photo mode there, for framed shots */
+    const char *e = gnome_test_env("GNOME_TEST_PHOTO_POSE"); float tp[5];
+    if (e && sscanf(e, "%f,%f,%f,%f,%f", &tp[0], &tp[1], &tp[2], &tp[3], &tp[4]) == 5) {
+        pos[0] = tp[0]; pos[1] = tp[1]; pos[2] = tp[2]; yaw = tp[3] * PI / 180; pitch = tp[4] * PI / 180;
+        fprintf(stderr, "[freecam] test pose %.2f %.2f %.2f yaw %.1f pitch %.1f\n", pos[0], pos[1], pos[2], tp[3], tp[4]);
+    }
     fflush(stderr);
 }
 static int key(int vk) { return gnome_key_physical(vk); }
@@ -332,6 +348,7 @@ void gnome_view_camera(void) {
     if (follow && !target) { follow = 0; fprintf(stderr, "[freecam] player %d has no unit now: free camera\n", follow_owner); fflush(stderr); }
     if (target) {
         orbit_yaw += dyaw; orbit_pitch += dpitch;
+        if (follow_owner == -7) orbit_yaw += test_rate * PI / 180 * dt;   /* the showreel turns by itself */
         if (orbit_pitch > 1.2f) orbit_pitch = 1.2f; if (orbit_pitch < -1.4f) orbit_pitch = -1.4f;
         if (key('W')) follow_dist /= 1.0f + 1.5f * dt; if (key('S')) follow_dist *= 1.0f + 1.5f * dt;
         if (follow_dist < 0.6f) follow_dist = 0.6f; if (follow_dist > 40) follow_dist = 40;
@@ -599,6 +616,13 @@ int gnome_freecam_present_sw(uint32_t *rgb, int w, int h) {
 int gnome_freecam_present_gpu(uint32_t *over, uint32_t key) {
     if (!mode || !picture_ok) return 0;
     for (int i = 0; i < W * H; i++) over[i] = key;
+    if (follow && follow_owner == -7 && capture_on()) {       /* test showreel: every frame, no overlay */
+        if (cap_n < cap_max && !gpu3d_shot_pending()) {
+            char b[MAX_PATH + 40]; _snprintf(b, sizeof b, "%s\\f%05d_%lu.bmp", cap_dir, cap_n++, (unsigned long)timeGetTime()); b[sizeof b - 1] = 0; gpu3d_shot(b);
+            if (cap_n == cap_max) { fprintf(stderr, "[freecam] capture done: %d frames in %s\n", cap_n, cap_dir); fflush(stderr); }
+        }
+        return 1;
+    }
     if (InterlockedExchange(&req_shot, 0) && !gpu3d_shot_pending()) {
         shot_job *j = calloc(1, sizeof *j);
         if (j && shot_paths(j->png, j->bmp)) { char b[MAX_PATH * 2]; WideCharToMultiByte(CP_ACP, 0, j->bmp, -1, b, sizeof b, NULL, NULL); gpu3d_shot(b); start_job(j); }
@@ -690,7 +714,8 @@ static void test_pick(void) {
     for (uint32_t i = 0; i < n; i++) {
         uint32_t id = MEM32(arr + 4u + 4u * i), o = object(id); if (!o || o == me) continue;
         int32_t cls = prop(o, 0); if (cls < 100 || cls >= 300) continue;
-        float dx = *fv(o + 0x0C) - *fv(me + 0x0C), dz = *fv(o + 0x14) - *fv(me + 0x14), d = dx * dx + dz * dz;
+        float cx = test_at_on ? test_at[0] : *fv(me + 0x0C), cz = test_at_on ? test_at[1] : *fv(me + 0x14);
+        float dx = *fv(o + 0x0C) - cx, dz = *fv(o + 0x14) - cz, d = dx * dx + dz * dz;
         if (d < best) { best = d; test_unit = id; }
     }
     uint32_t o = object(test_unit);
