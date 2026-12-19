@@ -178,8 +178,11 @@ A folder `GNome Data\Maps\<name>\` (any folder under `Maps`, 8 deep; a Mod brows
   - `look`, `units`: as for a map mod (next section).
 - `thumbnail.png`: the editor's picture of the map (the game does not read it).
 
-The game (`native/mapmod.c`) lists each new map under its base's list on the network setup screen: 3 new
-deathmatch maps and 4 new team maps fit (the screen has eight rows, one kept for "Missing map"). The host
+The game (`native/mapmod.c`) lists each new map under its base's list on the network setup screen, which
+shows eight rows and scrolls: up to 32 new maps (35 deathmatch or 36 team rows; one is kept for "Missing map").
+A network game names objects by row in ONE byte, so when a map has more than 256 rows the game moves added
+objects that can be hit or that move (units, buildings) below row 256, trading rows with added ground decals,
+rocks, trees, triggers or markers, which never appear in a network message; every copy does the same. The host
 sends the map as the mission number `0x40000000 | base slot << 24 | 24 bits of FNV-1a over map.json + map.table`,
 so any change to either file is a new version. A joiner without that exact map sees "Missing map" and a window
 at LAUNCH, and plays the base mission's own layout. A map that fails a check is skipped and the log says why

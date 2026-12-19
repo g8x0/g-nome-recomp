@@ -18,6 +18,13 @@ Commands:
     gnome_script.py remove  <mod name> [<id>...]       delete a mod (or some of its scripts)
     gnome_script.py list                         installed script mods
     gnome_script.py find    <text>               scripts whose text contains <text> (ids, calls, numbers)
+    gnome_script.py strings [<text>] [-o file]   the game's own strings (objectives, mission names, labels) with
+                                                 their ids, in the layout of a text mod; <text> filters them
+
+Text mods (native/scriptmod.c): <user data>\\Mods\\<mod name>\\Text.txt, UTF-8, one line per string the mod
+changes: its id, a tab, the new text (`\\n` = line break). Copy lines from `strings` and edit the text, e.g.
+    8D81	Obtain the Darken IFF code from the motor pool
+A replacement can be any length; nothing in the game's files changes.
 
 --bin <G-NOME.BIN> picks the game data (default: the newest installed runtime under <user data>\\Runtime, or
 .local\\native-original). --user-data <dir> picks the mods' root (default GNOME_USER_DATA, then `GNome Data` next
@@ -993,6 +1000,7 @@ def main(argv=None):
     p = sub.add_parser('remove'); p.add_argument('mod'); p.add_argument('ids', nargs='*', type=int)
     sub.add_parser('list')
     p = sub.add_parser('find'); p.add_argument('text')
+    p = sub.add_parser('strings'); p.add_argument('text', nargs='?'); p.add_argument('-o')
     a = ap.parse_args(argv)
     ud = user_data(a.user_data)
 
@@ -1001,10 +1009,14 @@ def main(argv=None):
         if a.cmd == 'list':
             for mod in sorted(os.listdir(root)) if os.path.isdir(root) else []:
                 g = sorted(glob.glob(os.path.join(root, mod, 'Scripts', '*.gns')))
-                if g:
+                tx = os.path.join(root, mod, 'Text.txt')
+                nt = sum(1 for l in open(tx, encoding='utf-8-sig') if l.strip() and not l.lstrip().startswith('#')) \
+                    if os.path.exists(tx) else 0
+                if g or nt:
                     off = os.path.exists(os.path.join(root, mod, 'disabled'))
-                    print('%s%s: %s' % (mod, ' (off)' if off else '',
-                                        ', '.join(os.path.basename(x)[:-4] for x in g)))
+                    parts = ([', '.join(os.path.basename(x)[:-4] for x in g)] if g else []) + \
+                            (['Text.txt (%d string%s)' % (nt, '' if nt == 1 else 's')] if nt else [])
+                    print('%s%s: %s' % (mod, ' (off)' if off else '', '; '.join(parts)))
             return 0
         d = os.path.join(root, a.mod, 'Scripts')
         if not os.path.isdir(d):
@@ -1030,6 +1042,24 @@ def main(argv=None):
             with open(os.path.join(a.dir, '%d.gnt' % rid), 'w', encoding='utf-8', newline='\n') as f:
                 f.write(decompile(bf, names, rid))
         print('exported %d scripts to %s' % (len(ids), a.dir))
+        return 0
+    if a.cmd == 'strings':
+        out, o = [], 0
+        while o < len(bf.strings):
+            end = bf.strings.find(b'\0', o)
+            if end < 0:
+                end = len(bf.strings)
+            s = bf.strings[o:end].decode('cp1252', 'replace')
+            if s and (not a.text or a.text.lower() in s.lower()):
+                out.append('%04X\t%s' % (0x8000 + o, s.replace('\\', '\\\\').replace('\r', '').replace('\n', '\\n')))
+            o = end + 1
+        text = '\n'.join(out) + '\n'
+        if a.o:
+            with open(a.o, 'w', encoding='utf-8', newline='\n') as f:
+                f.write('# G-Nome text mod: keep the lines you change, edit the text after the tab.\n' + text)
+            print('wrote %d strings to %s' % (len(out), a.o))
+        else:
+            sys.stdout.buffer.write(text.encode('utf-8'))
         return 0
     if a.cmd == 'find':
         for rid in bf.scripts():

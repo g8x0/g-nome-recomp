@@ -74,7 +74,8 @@ static int nmods, inited, on, live_on, trace;
 static wchar_t maps_dir[MAX_PATH], replace_dir[MAX_PATH];
 static HANDLE watch = INVALID_HANDLE_VALUE;
 static DWORD reload_due;
-static uint32_t loaded[16384];                    /* where each table was loaded (id -> block), for live edits */
+static uint32_t loaded[16384];
+static uint32_t game_rows[16384];                 /* the game's own row count of a table a mod replaced */                    /* where each table was loaded (id -> block), for live edits */
 
 static void add(const wchar_t *dir, const wchar_t *name, const FILETIME *t) {
     size_t n = wcslen(name);
@@ -198,6 +199,7 @@ static const char *fits(uint32_t p, const uint8_t *b) {
 static uint32_t swap_in(uint32_t p, uint32_t id, const uint8_t *b, uint32_t size, uint32_t psize) {
     uint32_t a[2] = { size, 0 }, q = guest(sub_1002B72A, 2, a);
     if (!q) { fprintf(stderr, "[maps] table %u: out of memory\n", id); return 0; }
+    if (id < 16384u && MEM32(p + 0x10u) == 2) game_rows[id] = MEM32(p + 0x28u);
     memcpy((void *)ADDR(q), b, size);
     MEM32(q) = q + HDR; MEM32(q + 8u) = 1;                       /* what the loader does to a table (0x10045A91) */
     uint32_t f[1] = { p }; guest(sub_1002B6C1, 1, f);
@@ -359,8 +361,10 @@ static void trace_units(void) {
     fflush(stderr);
 }
 
+static void test_destroy(void);
 void gnome_mapmod_tick(void) {
     init();
+    if (RT()) test_destroy();
     if (!on || watch == INVALID_HANDLE_VALUE) return;
     if (RT()) { missing_tick(); units_tick(); trace_units(); }
     if (trace && RT() && (int16_t)MEM16(0x1013CF40u) == 1) {        /* GNOME_TRACE_MAPS: where the player starts */
@@ -404,8 +408,10 @@ void gnome_mapmod_tick(void) {
    45 Fields of Fire, 46 Fog of War: deathmatch; 41 Last Defense, 44 RedHot Bottleneck, 47 King of the Hill:
    team), "corners": [x0, x1, z0, z1], and for the editor "env" (the base map's ground and sky, which the
    game keeps)}. The base mission's scripts are the rules; the map brings its own placement table (at least
-   the base table's rows: scripts use rows by number) and play area. The screen has eight rows (see
-   more_rows below), one kept for "Missing map": 3 new deathmatch maps and 4 team maps fit.
+   the base table's rows: scripts use rows by number) and play area. The list shows eight rows at a time and
+   scrolls (the 1997 scripts 7552-7561 already keep an offset, G2182, over G2189 rows); each row needs a name
+   sprite, which more_rows below makes, up to MAX_ROWS in all, one kept for "Missing map": 35 new deathmatch
+   maps and 36 team maps fit (32 new maps in all).
 
    How the setup screen lists maps (scripts 7539/7540/7547/7552/7555/7556): table 7599 (deathmatch) or 7600
    (team) holds one mission number per row (G2187), lists 7595/7596 the names and 7597/7598 the descriptions
@@ -433,6 +439,7 @@ static const base_t bases[7] = { {43, 9378, 1}, {80, 9389, 1}, {45, 9411, 1}, {4
 typedef struct {
     wchar_t dir[MAX_PATH]; char name[48], desc[240]; int slot, dm; int32_t c[4]; uint32_t code, size; uint8_t *table; char *json;
 } pkg_t;
+enum { MAX_ROWS = 40 };                                     /* the network setup list's rows (more_rows) */
 static pkg_t pkgs[32];
 static const pkg_t *active;                                  /* the new map being played */
 static uint32_t missing_code;                                /* a joiner: the host's map we don't have */
@@ -496,7 +503,7 @@ static void load_pkg(const wchar_t *dir) {
     for (uint32_t i = 0; i < jn; i++) h = (h ^ (uint8_t)j[i]) * 16777619u;
     for (uint32_t i = 0; i < tn; i++) h = (h ^ t[i]) * 16777619u;
     k->code = 0x40000000u | ((uint32_t)k->slot << 24) | (h & 0xFFFFFFu);
-    int room = bases[k->slot].dm ? 3 : 4, have = 0;
+    int room = MAX_ROWS - (bases[k->slot].dm ? 4 : 3) - 1, have = 0;    /* the list's rows: the game's maps, new ones, "Missing map" */
     for (int i = 0; i < npkgs; i++) have += pkgs[i].dm == bases[k->slot].dm;
     if (have >= room) { fprintf(stderr, "[maps] new map %ls not listed: the setup screen has room for %d new %s maps\n", dir, room, bases[k->slot].dm ? "deathmatch" : "team"); free(j); free(t); return; }
     for (int i = 0; i < npkgs; i++) if (pkgs[i].code == k->code) { fprintf(stderr, "[maps] new map %ls is a copy of %ls, not listed twice\n", dir, pkgs[i].dir); free(j); free(t); return; }
@@ -565,7 +572,7 @@ void *hle_alloc(uint32_t n);
    (0x10045893) takes the offset of an id past the title's (+0x464) as the address of data made at run time,
    so the entries hold the copies' addresses. Lists 7579/7580 get an item per extra row, and at 7543 (the screen is open: 7539 ran `load 7578`,
    its sprite group) the new sprites are loaded the same way. Nothing in the title changes. */
-enum { IDX_PAGE = 6500, MAX_ROWS = 8 };
+enum { IDX_PAGE = 6500 };
 static uint32_t row_text[MAX_ROWS];         /* text id per data row; 0-3 the title's own */
 static uint32_t idx_entry(uint32_t h, uint32_t id) { uint32_t pg = MEM32(h + 0x19Cu + 4u * (id / IDX_PAGE)); return pg ? pg + (id % IDX_PAGE) * 10u : 0; }
 static int id_free(uint32_t h, uint32_t id) {
@@ -701,7 +708,20 @@ static void point_base_table(void) {
 }
 /* Script boundary (timertrace.c gnome_exec_script, before each script runs). */
 static void look_enter(void);
+static uint32_t us_table;                        /* units below; the mission table whose units are set */
+static uint32_t net_row(uint32_t row);
+enum { MAX_SWAPS = 4096 };
+static uint32_t ni_table, ni_n, ni_from[MAX_SWAPS], ni_to[MAX_SWAPS];   /* network ids: rows that traded places */
 void gnome_mapmod_enter(uint32_t sid) {
+    if (sid == 2078u && trace && RT() && G(982)) {                /* an object is destroyed: which, in file rows */
+        uint32_t u = MEM32(MEM32(RT() + 0x35CFu)), o = object(u), id = o ? (uint32_t)prop(o, 11) : 0;
+        uint32_t file = 0, t = G(1848);
+        if (id && tcell(t, id, 1) == u) {
+            file = id;
+            if (t == ni_table) for (uint32_t i = 0; i < ni_n; i++) { if (ni_to[i] == id) { file = ni_from[i]; break; } if (ni_from[i] == id) { file = ni_to[i]; break; } }
+        }
+        fprintf(stderr, "[maps] 2078 destroys unit %u (class %d, network id %u, file row %u)\n", u, o ? prop(o, 0) : -1, id, file);
+    }
     if (!inited) init();
     if (!on || !RT()) return;
     if (sid == 7543u || (sid == 7551u && row_text[4])) {
@@ -888,7 +908,8 @@ static int parse_units(const char *j) {
     return nus;
 }
 
-static uint32_t row_unit(uint32_t row) { return us_table ? tcell(us_table, row, 1) : 0; }
+static uint32_t net_row(uint32_t row);
+static uint32_t row_unit(uint32_t row) { return us_table ? tcell(us_table, net_row(row), 1) : 0; }
 static int32_t cur_task(uint32_t o, int32_t *target) {
     int32_t t58 = prop(o, 58), cur = prop(o, 60);
     if (target) *target = cur >= 0 && t58 ? (int32_t)tcell((uint32_t)t58, (uint32_t)cur, 3) : 0;
@@ -1040,6 +1061,26 @@ static void keep_orders(void) {
     fflush(stderr);
 }
 
+/* GNOME_TEST_DESTROY_ROW=row (automated tests only): 20 s into a network game the host destroys that row's object
+   (the row as the map's file has it) with the game's own kill script 2078, the path a fatal shot takes; the
+   copies log which object their 2078 destroys (gnome_mapmod_enter), so a test can see the destruction reach the
+   joiner as the same object. */
+const char *gnome_test_env(const char *name);
+static void test_destroy(void) {
+    static int row = -2; static DWORD at;
+    if (row == -2) { const char *e = gnome_test_env("GNOME_TEST_DESTROY_ROW"); row = e ? atoi(e) : -1; }
+    uint32_t t = G(1848);
+    if (row <= 0 || !G(982) || !net_host() || !t || (int16_t)MEM16(0x1013CF40u) != 1) return;
+    if (!at) { at = GetTickCount() + 20000; return; }
+    if ((int32_t)(GetTickCount() - at) < 0) return;
+    uint32_t r = (uint32_t)row;
+    if (t == ni_table) for (uint32_t i = 0; i < ni_n; i++) { if (ni_from[i] == r) { r = ni_to[i]; break; } if (ni_to[i] == r) { r = ni_from[i]; break; } }
+    uint32_t u = tcell(t, r, 1);
+    fprintf(stderr, "[maps] test: the host destroys row %d (unit %u, network id %d)\n", row, u, u && object(u) ? prop(object(u), 11) : -1);
+    if (u && object(u)) { uint32_t a[3] = { u, 0, 0 }; script(2078, 3, a); }
+    fflush(stderr); row = -1;
+}
+
 static void units_tick(void) {
     if (units_on < 0) { const char *e = getenv("GNOME_MAP_UNITS"); units_on = !e || atoi(e) != 0; }
     if (!units_on || (int16_t)MEM16(0x1013CF40u) != 1) return;
@@ -1075,4 +1116,103 @@ static void look_enter(void) {
         }
     }
     free(j); fflush(stderr);
+}
+
+/* Network ids past row 255. A network message names an object by its row in the mission's table (property 11,
+   set by 2523), and NETGN sends that as ONE byte (NetDPSendDamage, ...DestObj, ...UpdNDO, ...Hitched, ...Steal,
+   ...Eject, ...PleaseKill; its per-id cache at 0x1001AA10 has 256 entries of 0x36 bytes). Every receiver turns
+   the byte back into an object with TableGet(G1848, id, 1) (scripts 5966-5986). So an object in row 300 would be
+   heard as row 44's. Which objects are ever named? Updates, ejects, steals and hitches go only for units in
+   G1987 (vehicles and pilots, class < 240); damage and destruction only for objects that can be damaged, and
+   only script 2283 gives an object its damage zones (property 85; 2291 returns at once without them). Ground
+   decals, rocks, trees, triggers and markers never call it, so they are never named.
+
+   So when a network game's table has more than 256 rows, after 2523 has placed it (every copy, the same
+   table, the same rule, so every copy agrees): each added row (past the game's own rows, which the base
+   mission's scripts use by number) at 256 or more whose object can be named trades places with an added row
+   below 256 whose object never is. The whole row moves (catalog row, object, position, flags) and both
+   objects' property 11 follow, so TableGet(G1848, id, 1) answers with the right object on every copy. A map's
+   unit settings keep naming the rows as the file has them (net_row). GNOME_MAP_NETIDS=0 turns it off. */
+static uint32_t net_row(uint32_t row) {
+    if (!ni_n || us_table != ni_table) return row;
+    for (uint32_t i = 0; i < ni_n; i++) { if (ni_from[i] == row) return ni_to[i]; if (ni_to[i] == row) return ni_from[i]; }
+    return row;
+}
+static int named(uint32_t t, uint32_t r) {           /* can row r's object appear in a network message? */
+    uint32_t o = object(tcell(t, r, 1));
+    return o && (prop(o, 0) < 240 || prop(o, 85) != 0);
+}
+static void net_ids(void) {
+    ni_n = 0; ni_table = 0;
+    const char *e = getenv("GNOME_MAP_NETIDS");
+    if ((e && *e == '0') || !G(982)) return;
+    uint32_t t = G(1848), rows = trows(t);
+    if (rows <= 256u) return;
+    uint32_t base = t < 16384u && game_rows[t] ? game_rows[t] : rows, s = SLOT(t), b = s ? MEM32(s) : 0;
+    if (!b || MEM32(b + 0x2Cu) < 7u) return;
+    uint32_t cells = MEM32(b), stride = MEM32(b + 0x14u), cols = MEM32(b + 0x2Cu);
+    uint32_t over = 0, free_ = 0, lo = base;
+    for (uint32_t r = 256u; r < rows; r++) if (r >= base && named(t, r)) over++;
+    for (uint32_t hi = rows; hi-- > 256u && hi >= base;) {
+        if (!named(t, hi)) continue;
+        while (lo < 256u && named(t, lo)) lo++;
+        if (lo >= 256u || ni_n >= MAX_SWAPS) break;
+        for (uint32_t c = 0; c < cols; c++) {                       /* the whole row moves */
+            uint32_t pa = cells + 4u * (lo * stride + c), pb = cells + 4u * (hi * stride + c), v = MEM32(pa);
+            MEM32(pa) = MEM32(pb); MEM32(pb) = v;
+        }
+        uint32_t oa = object(tcell(t, lo, 1)), ob = object(tcell(t, hi, 1));
+        if (oa) MEM32(oa + 0xECu + 16u * MEM32(oa + 0xE4u) + 4u * 11u) = lo;
+        if (ob) MEM32(ob + 0xECu + 16u * MEM32(ob + 0xE4u) + 4u * 11u) = hi;
+        ni_from[ni_n] = hi; ni_to[ni_n] = lo; ni_n++; free_++; lo++;
+    }
+    ni_table = t;
+    uint32_t bad = 0, h = 2166136261u;                              /* check: every named object answers to its id */
+    for (uint32_t r = 1; r < rows; r++) {
+        uint32_t u = tcell(t, r, 1), o = object(u);
+        if (!o || !named(t, r)) continue;
+        uint32_t id = (uint32_t)prop(o, 11);
+        if (id != r || (id < 256u && tcell(t, id & 0xFFu, 1) != u) || (id >= 256u && r >= base)) bad++;
+        h = (h ^ r) * 16777619u; h = (h ^ (uint32_t)prop(o, 0)) * 16777619u;
+    }
+    fprintf(stderr, "[maps] table %u network ids: %u named object(s) without their own id, layout %08X\n", t, bad, h);
+    if (over > free_)
+        fprintf(stderr, "[maps] table %u: %u rows; %u objects past row 255 can be hit or move, only %u could move below 256: the rest share a network id (remove some decals, rocks or trees, or some units)\n",
+                t, rows, over, free_);
+    else fprintf(stderr, "[maps] table %u: %u rows in a network game; %u object(s) moved below row 256 for their network ids\n", t, rows, free_);
+    fflush(stderr);
+}
+
+/* The network update list was 40 units long (a 1997 bug that crashed the host). Script 5942 makes G1987, the
+   list of units this copy sends updates for, with RENDER ListCreate(40); on the host, 5957 then adds the
+   player's unit and EVERY vehicle and installation on the map (classes 100-230, 232, 234) through 5958, which
+   writes element G1988++ with ListSetElem, and ListSetElem (RENDER 0x10112E29 here) does not check the
+   size. The 41st unit writes past the block and corrupts RTLIB's heap: the host of a new map with 32 armed
+   installations (plus Last Defense's own units) died with 0xC0000374 at mission start, while a 312-row map of
+   ground decals played. So right after 5942, the block grows (the same allocator, RTLIB winmalloc, that
+   ListCreate used: a block is {count, elements}; RENDER's list table is at 0x1014026C here) to room for every
+   unit a map can name on the network (255) and the players. GNOME_NET_LIST=0 leaves it at 40. */
+enum { NET_LIST = 272 };
+static void grow_net_list(void) {
+    const char *e = getenv("GNOME_NET_LIST");
+    if (e && *e == '0') return;
+    uint32_t h = G(1987);
+    if (!h || h > 4096u) return;
+    uint32_t slot = 0x1014026Cu + 4u * h, old = MEM32(slot);
+    if (!old || MEM32(old) != 40u) return;                             /* not the list 5942 makes */
+    uint32_t a[2] = { 4u + 4u * NET_LIST, 1 }, q = guest(sub_1002B72A, 2, a);
+    if (!q) return;
+    memset((void *)ADDR(q), 0, 4u + 4u * NET_LIST);
+    MEM32(q) = NET_LIST;
+    memcpy((void *)ADDR(q + 4u), (const void *)ADDR(old + 4u), 4u * 40u);
+    MEM32(slot) = q;
+    uint32_t f[1] = { old }; guest(sub_1002B6C1, 1, f);
+    if (trace) fprintf(stderr, "[maps] network update list %u: room for %d units (the game made 40)\n", h, NET_LIST);
+}
+
+/* From gnome_exec_script (timertrace.c), after a script ran. */
+void gnome_mapmod_leave(uint32_t sid) {
+    if (!RT()) return;
+    if (sid == 5942u) grow_net_list();
+    if (sid == 2523u) net_ids();
 }

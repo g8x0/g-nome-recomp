@@ -6,6 +6,37 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## Decomp-driven fixes (2026-12-18, uncommitted until the owner says)
+
+- **Text mods** (`native/scriptmod.c` gnome_const_str; `tools/patch_lift.py` routes RTLIB32 ResGetConstStr
+  0x10046941, its one caller 0x100227EE and the dispatch entry). Every constant string (541 in key 4: objectives,
+  mission names, menu/HUD labels) comes from there. `Mods\<mod>\Text.txt` (UTF-8, `<hex id>\t<text>`, `\n`) answers
+  with a guest copy, any length. `gnome_script.py strings [text] [-o file]` lists ids. Same mod folders/order/
+  `disabled` as script mods; GNOME_SCRIPT_MODS=0 or GNOME_TEXT_MODS=0 turn it off; GNOME_TRACE_STRINGS=1 logs.
+  Launcher Script mods window lists Text.txt mods; Mod browser `scripts` zips may carry a top-level Text.txt.
+  Tested: 1-3 "1-3: Convoy (modded)" in the mission list, objective 8D81 and label 9E1E served, 0 faults.
+  (GNOME_TRACE_TEXT was already taken by timertrace's text-resource trace.) Briefings are not strings (movies).
+- **Network update list overflow (1997 bug, host crash)**: script 5942 makes G1987 with ListCreate(40); 5957 on
+  the host adds every vehicle/installation (class 100-230, 232, 234); ListSetElem (RENDER 0x10112E29) has no
+  bounds check -> heap corruption 0xC0000374 at mission start with > ~39 of them. mapmod grows the block after
+  5942 to 272 (RENDER list table 0x1014026C here, RTLIB winmalloc/winfree = sub_1002B72A/B6C1). GNOME_NET_LIST=0
+  off. Repro: Last Defense + 32 gun towers (catalog 114) crashed the host every time; fixed run plays to the end.
+- **Network ids past row 255** (`mapmod.c` net_ids after 2523): NETGN sends object ids (property 11 = row) as one
+  byte; receivers do TableGet(G1848, id, 1). Only units (class < 240) and objects with damage zones (prop 85, set
+  only by script 2283) are ever named, so added named rows >= 256 trade whole rows with added unnamed rows < 256
+  (decals/rocks/trees/triggers/markers), property 11 follows; game rows (scripts use them) never move. Same
+  rule on every copy (log prints a layout hash). Unit settings keep file rows (net_row). GNOME_MAP_NETIDS=0 off.
+  Tested two-copy: 314-row map, GNOME_TEST_DESTROY_ROW=300 (host kills file row 300 via 2078): joiner destroys
+  the same building (id 175); with the swap off the joiner destroys nothing (desync).
+- **Setup list**: MAX_ROWS 8 -> 40 (the 1997 list already scrolls: G2182 offset, scripts 7552-7561); 32 new
+  maps. Tested: 10 team maps, host scrolled to "Map 10", both copies played it.
+- `tools/decomp_names.py <decomp clone>` -> `docs/DECOMP_ADDRESSES.md`: 139 fixed addresses in native/ and the
+  lift patchers, 103 inside a decompiled function (linked), the rest globals/tables.
+- Test recipe (two copies, new map at list row 4): `scratchpad duo.sh`-style net_duo scripts: host `19 click 190
+  75; 20.5 click 230 135; 22 click 600 163; 26/28/30 click 357/441/495 47; 55 click 600 164`, joiner `9 click 42
+  207; 11 click 320 145; 18 dclick 370 130; 22 type Joiner; 23 key enter; 32/34/36 click 357/441/495 47` (each
+  copy's own lobby row is the top one), join delay 6.
+
 ## Decompilation reference (2026-12-18)
 
 - https://github.com/rages4calm/g-nome-decompilation (the owner's): Ghidra/REA pseudocode of 7th Level's five

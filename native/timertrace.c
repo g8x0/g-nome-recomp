@@ -258,6 +258,7 @@ void gnome_exec_script(void) {
     sub_1001FDC6();
     uint32_t ret = g_eax;
     gnome_smartai_leave(sid, smart);
+    { extern void gnome_mapmod_leave(uint32_t); gnome_mapmod_leave(sid); }        /* mapmod.c: network ids past row 255 */
     if (lobby && RT() && !G(2349)) { G(1982) = dm; G(1983) = tp; }
     if (dt_fixed && RT()) G(1812) = dt_saved;
     if (kill) gnome_killfeed_leave();

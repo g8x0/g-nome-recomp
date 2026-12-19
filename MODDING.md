@@ -457,6 +457,34 @@ unticked mod gets a file named `disabled` in its folder). Nothing in the game's 
   are identical (all 2,342 are).
 - A `.gns` that does not split into whole statements, or whose id is not a script, is skipped with a log line.
 
+### Text: objectives, mission names, labels
+
+The game's own words are 541 strings: every mission objective ("Obtain IFF code from motor pool"), mission name
+("1-3: Convoy"), menu label and HUD word. A mod changes any of them with a `Text.txt` in its folder, next to (or
+instead of) `Scripts`, so a reworked mission can say what it now asks for.
+
+**Find the string.** `python tools/gnome_script.py strings convoy` prints every string containing "convoy" with
+its id; `strings -o all.txt` writes them all to a file.
+
+```
+8DB7	Join Darken convoy to Chansk
+96AD	1-3: Convoy
+```
+
+**Change it.** `GNome Data\Mods\<mod name>\Text.txt`, UTF-8: one line per string you change, the id, a tab, the
+new words. Keep only the lines you change. `\n` is a line break, `#` starts a comment line.
+
+```
+# Convoy, reworked: the turret field stands down once you have the code
+8D81	Dial in the Darken IFF code from the motor pool
+96AD	1-3: Convoy (turret field)
+```
+
+A new text can be longer than the old one; nothing in the game's files changes. The log says
+`[textmod] mod '<name>': 2 strings`. Text mods follow the same rules as script mods: the *Script mods* setting
+and the **Script mods** window turn them off and on, the first mod (by name) to change a string wins, and every
+player in a network game should have the same ones.
+
 ## Maps: the map editor
 
 G-Nome has no height map or level file: every mission is the flat ground plus a list of objects (buildings,
@@ -545,7 +573,7 @@ yours:
    - `maps`: a map mod's `.table` (and its `.json`), or a new map's `map.json`, `map.table` and `thumbnail.png`.
      They go into `Maps\<id>`. The map editor's **Share** makes this zip.
    - `scripts`: the `.gns` files, with or without a `Scripts` folder around them. They go into
-     `Mods\<id>\Scripts`.
+     `Mods\<id>\Scripts`. A `Text.txt` at the top of the zip goes into `Mods\<id>`.
    - `pack`: laid out like `GNome Data` (the tree above: `Textures\Replace\...`, `Models\Replace\...`,
      `Models\Mods\...`, `Art\Replace\...`, `Movies\...`, `Maps\...`, `Mods\...`).
    - `missions` installs into `Missions\<id>`, but this version of G-Nome does not load it yet.
@@ -612,14 +640,14 @@ what you need.
 | Model packs | draws `Models\Replace` | `GNOME_MODEL_PACKS=0/1` |
 | Export models | writes `Models\Export` | `GNOME_MODEL_EXPORT=1` |
 | Model mods | loads `Models\Mods` (both renderers) | `GNOME_MODEL_MODS=0/1` |
-| Script mods (missions and rules) | runs `Mods\<mod>\Scripts` | `GNOME_SCRIPT_MODS=0/1` |
+| Script mods (missions and rules) | runs `Mods\<mod>\Scripts` and uses `Mods\<mod>\Text.txt` | `GNOME_SCRIPT_MODS=0/1` |
 | 2D art packs | draws `Art\Replace` | `GNOME_ART_PACKS=0/1` |
 | Export 2D art | writes `Art\Export` | `GNOME_ART_EXPORT=1` |
 | Movie mods | plays `Movies` | `GNOME_MOVIE_MODS=0/1` |
 | Map mods | uses `Maps` (the map editor's layouts) | `GNOME_MAP_MODS=0/1` |
 | **Mod browser** (button) | installs, updates and removes community mods | |
 | **Open the map editor** (button) | opens the map editor in your browser | |
-| **Script mods** (button) | turns each script mod on or off | |
+| **Script mods** (button) | turns each script and text mod on or off | |
 | **Map mods (restore the game's maps)** (button) | turns each map on or off, restores the originals | |
 | **How to make maps** (button) | opens [MAPS.md](MAPS.md) | |
 | **Open the modding guide** (button) | opens this guide | |
@@ -632,7 +660,8 @@ All in this repository's `tools` folder; Python 3. Each prints its help with `-h
 |---|---|
 | `gnome_art.py wide` | wide-screen canvases, guides and piece lists for every exported full-screen picture (needs `pip install pillow`) |
 | `gnome_art.py check` | what the game will do with each picture in `Art\Replace` |
-| `gnome_script.py` | decompile, compile and install mission and rule scripts ([Scripts](#scripts-missions-and-rules)) |
+| `gnome_script.py` | decompile, compile and install mission and rule scripts ([Scripts](#scripts-missions-and-rules)); `strings` lists the game's words for [text mods](#text-objectives-mission-names-labels) |
+| `decomp_names.py` | names every 1997 address the native code uses from the [decompilation](https://github.com/rages4calm/g-nome-decompilation) ([docs/DECOMP_ADDRESSES.md](docs/DECOMP_ADDRESSES.md)) |
 | `gnome_models.py` | glTF export and import of the game's models ([Model mods](#model-mods-change-the-games-own-models-gltf-and-blender)) |
 | `map-editor/index.html` | the map editor for offline use (the same as the [hosted one](https://carl-prewitt.com/gnome-map-editor/)) |
 
@@ -654,7 +683,9 @@ All in this repository's `tools` folder; Python 3. Each prints its help with `-h
 | `GNOME_USER_DATA=<folder>` | where `Textures`, `Models`, `Art` and `Movies` are (default: `GNome Data`) |
 | `GNOME_MAP_LIVE=0` | map mods only when a mission starts, never moved while it runs |
 | `GNOME_TRACE_MAPS=1` | logs every table loaded and where the player starts |
-| `GNOME_SCRIPT_MODS=0` | the game's own scripts only (launcher: the *Script mods (missions and rules)* setting) |
+| `GNOME_SCRIPT_MODS=0` | the game's own scripts and words only (launcher: the *Script mods (missions and rules)* setting) |
+| `GNOME_TEXT_MODS=0` | the game's own words only, script mods still on |
+| `GNOME_TRACE_STRINGS=1` | logs each string a text mod answers for |
 | `GNOME_MAP_UNITS=0` | map mods without their sides and orders |
 | `GNOME_MOD_INDEX=<url>` | the Mod browser reads this list instead of `mods/index.json` on GitHub (tests) |
 

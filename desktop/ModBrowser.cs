@@ -210,7 +210,8 @@ internal static class ModBrowser
             "pack" => PackRoots.Any(r => name.StartsWith(r, StringComparison.OrdinalIgnoreCase)) ? name
                 : throw new InvalidDataException($"{mod.Name}: a pack may only hold Textures\\Replace, Models\\Replace, Models\\Mods, Art\\Replace, Movies, Maps and Mods folders ({name})."),
             "movies" => name.Contains('\\') ? throw new InvalidDataException(mod.Name + ": movies go straight into Movies, not in folders.") : Path.Combine("Movies", name),
-            "scripts" => Path.Combine("Mods", mod.Id, name.StartsWith(@"Scripts\", StringComparison.OrdinalIgnoreCase) ? name : Path.Combine("Scripts", name)),   /* Mods\<mod>\Scripts\<id>.gns */
+            "scripts" => Path.Combine("Mods", mod.Id, name.Equals("Text.txt", StringComparison.OrdinalIgnoreCase) || name.StartsWith(@"Scripts\", StringComparison.OrdinalIgnoreCase)
+                ? name : Path.Combine("Scripts", name)),   /* Mods\<mod>\Scripts\<id>.gns, and its words in Mods\<mod>\Text.txt */
             _ => Path.Combine(Kinds[kind], mod.Id, name),
         };
         var plan = entries.Zip(names, (entry, name) => (entry, relative: Destination(name))).Where(p => !p.relative.EndsWith(".DS_Store")).ToList();

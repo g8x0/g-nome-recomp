@@ -84,3 +84,18 @@ for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
     text = text.replace('RECOMP_CALL(sub_1001F1F7);', 'RECOMP_CALL(gnome_exec_stmt);')
     path.write_text('void gnome_exec_stmt(void);\n' + text)
     print('Installed statement boundary:', path.name)
+# Every constant string goes through ResGetConstStr 0x10046941 (one call, in 0x100227EE, plus the dispatch table for
+# the other modules); text mods answer with their own words (native/scriptmod.c gnome_const_str).
+for path in (root / 'generated/rtlib32_dll').glob('recomp_*.c'):
+    text = path.read_text()
+    if 'RECOMP_CALL(sub_10046941);' not in text:
+        continue
+    text = text.replace('RECOMP_CALL(sub_10046941);', 'RECOMP_CALL(gnome_const_str);')
+    path.write_text('void gnome_const_str(void);\n' + text)
+    print('Installed constant-string boundary:', path.name)
+path = root / 'generated/dispatch.c'
+text = path.read_text()
+if '{0x10046941u, sub_10046941},' in text:
+    text = text.replace('{0x10046941u, sub_10046941},', '{0x10046941u, gnome_const_str},')
+    path.write_text('void gnome_const_str(void);\n' + text)
+    print('Installed constant-string boundary: dispatch.c')

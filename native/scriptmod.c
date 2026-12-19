@@ -185,3 +185,106 @@ void gnome_scriptmod_enter(uint32_t sid) {
         fprintf(stderr, "[scriptmod] script %u runs from mod '%s'\n", sid, ovr[sid]->mod); fflush(stderr);
     }
 }
+
+/* Text mods: the game's own words (mission objectives, mission names, menu and HUD labels) from a mod folder.
+
+   Every constant text in G-Nome is one string in the BIN's string pool (key 4): a script names it as 0x8000 | its
+   offset, and RTLIB32 turns that into a pointer in exactly one place, ResGetConstStr 0x10046941 (stdcall: resource
+   handle rt+0xBCC, offset; returns [handle+0x294] + offset while offset < [handle+0x3FC]). Its one direct caller is
+   the string-id resolver 0x100227EE that FORMAT_STRING, text items and every builtin taking a string use; calls from
+   the other modules go through the dispatch table. tools/patch_lift.py routes both to gnome_const_str below, which
+   answers with the mod's text instead. Nothing in the pool is overwritten, so a replacement can be any length.
+
+   <user data>\Mods\<mod>\Text.txt, UTF-8, one string per line: its id in hex, a tab (or spaces), the new text.
+   `\n` is a line break and `\\` a backslash; lines starting with # are comments. tools/gnome_script.py `strings`
+   writes every id with its text in this layout, e.g. `8D81	Obtain IFF code from motor pool`. Mods are read in
+   name order and the first mod to replace a string wins; a mod folder with a `disabled` file is skipped.
+   GNOME_TEXT_MODS=0 (or the launcher's script mods switch, GNOME_SCRIPT_MODS=0) turns it off.
+   GNOME_TRACE_STRINGS=1 logs each replaced string as the game asks for it. Log lines: "[textmod] ...". */
+void sub_10046941(void);              /* RTLIB32 ResGetConstStr */
+
+enum { MAX_TEXT = 0x8000, MAX_LINE = 2048 };
+static uint32_t *text_va;              /* [offset] -> guest address of the replacement, 0 = the game's own */
+static char (*text_mod)[64];
+static int text_state = -1;
+
+static int pool_start(uint32_t handle, uint32_t off) {     /* off is where a string begins in the pool */
+    uint32_t base = MEM32(handle + 0x294u), size = MEM32(handle + 0x3FCu);
+    return base && off < size && (off == 0 || MEM8(base + off - 1u) == 0);
+}
+
+static void text_file(const char *root, const char *mod, uint32_t handle, int *used) {
+    char path[MAX_PATH], line[MAX_LINE];
+    _snprintf(path, sizeof path, "%s\\Mods\\%s\\disabled", root, mod); path[MAX_PATH - 1] = 0;
+    if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) return;
+    _snprintf(path, sizeof path, "%s\\Mods\\%s\\Text.txt", root, mod); path[MAX_PATH - 1] = 0;
+    FILE *f = fopen(path, "rb"); if (!f) return;
+    int n = 0, ln = 0;
+    while (fgets(line, sizeof line, f)) {
+        ln++;
+        char *p = line;
+        if (ln == 1 && (uint8_t)p[0] == 0xEF && (uint8_t)p[1] == 0xBB && (uint8_t)p[2] == 0xBF) p += 3;   /* BOM */
+        size_t k = strlen(p); while (k && (p[k - 1] == '\n' || p[k - 1] == '\r')) p[--k] = 0;
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p || *p == '#') continue;
+        char *end; unsigned long id = strtoul(p, &end, 16);
+        if (end == p || (*end != ' ' && *end != '\t') || id < 0x8000 || id >= 0x8000 + MAX_TEXT) {
+            fprintf(stderr, "[textmod] %s\\Text.txt line %d: start with a string id such as 8D81, then a tab and the text\n", mod, ln); continue;
+        }
+        uint32_t off = (uint32_t)(id - 0x8000);
+        if (!pool_start(handle, off)) { fprintf(stderr, "[textmod] %s\\Text.txt line %d: %04lX is not a string of this game, skipped\n", mod, ln, id); continue; }
+        if (text_va[off]) { fprintf(stderr, "[textmod] string %04lX: '%s' skipped, mod '%s' already replaces it\n", id, mod, text_mod[off]); continue; }
+        while (*end == ' ' || *end == '\t') end++;
+        char raw[MAX_LINE]; size_t r = 0;                     /* escapes */
+        for (const char *s = end; *s && r + 1 < sizeof raw; s++) {
+            if (s[0] == '\\' && s[1] == 'n') { raw[r++] = '\n'; s++; }
+            else if (s[0] == '\\' && s[1] == '\\') { raw[r++] = '\\'; s++; }
+            else raw[r++] = *s;
+        }
+        raw[r] = 0;
+        wchar_t w[MAX_LINE]; char ansi[MAX_LINE];             /* UTF-8 file, ANSI game text */
+        int wn = MultiByteToWideChar(CP_UTF8, 0, raw, -1, w, MAX_LINE);
+        int an = wn ? WideCharToMultiByte(CP_ACP, 0, w, -1, ansi, sizeof ansi, NULL, NULL) : 0;
+        if (!an) { memcpy(ansi, raw, r + 1); an = (int)r + 1; }
+        char *g = hle_alloc((uint32_t)an + 1); memcpy(g, ansi, (size_t)an);
+        text_va[off] = hle_va(g); _snprintf(text_mod[off], 63, "%s", mod); n++;
+    }
+    fclose(f);
+    if (n) fprintf(stderr, "[textmod] mod '%s': %d string%s\n", mod, n, n == 1 ? "" : "s");
+    *used += n;
+}
+
+static void text_init(uint32_t handle) {
+    text_state = 0;
+    const char *e = getenv("GNOME_TEXT_MODS"), *s = getenv("GNOME_SCRIPT_MODS");   /* the launcher's one switch covers both */
+    if ((e && *e == '0') || (s && *s == '0')) { fprintf(stderr, "[textmod] off (%s=0)\n", e && *e == '0' ? "GNOME_TEXT_MODS" : "GNOME_SCRIPT_MODS"); fflush(stderr); return; }
+    const char *root = gnome_user_root(); if (!root) return;
+    text_va = calloc(MAX_TEXT, sizeof *text_va); text_mod = calloc(MAX_TEXT, sizeof *text_mod);
+    if (!text_va || !text_mod) return;
+    char pat[MAX_PATH]; _snprintf(pat, sizeof pat, "%s\\Mods\\*", root); pat[MAX_PATH - 1] = 0;
+    static char names[256][64]; int count = 0;
+    WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && fd.cFileName[0] != '.' && strlen(fd.cFileName) < 64 && count < 256)
+            strcpy(names[count++], fd.cFileName);
+        while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    qsort(names, count, sizeof names[0], cmp_names);
+    int used = 0;
+    for (int i = 0; i < count; i++) text_file(root, names[i], handle, &used);
+    if (used) fprintf(stderr, "[textmod] %d game string%s replaced by mods\n", used, used == 1 ? "" : "s");
+    fflush(stderr);
+    text_state = used > 0;
+}
+
+/* ResGetConstStr boundary (tools/patch_lift.py): the game's string, or the mod's. */
+void gnome_const_str(void) {
+    uint32_t handle = MEM32(g_esp + 4u), off = MEM32(g_esp + 8u);
+    sub_10046941();
+    if (text_state < 0 && handle && MEM32(handle + 0x294u) && RT() && handle == MEM32(RT() + 0xBCCu)) text_init(handle);
+    if (text_state > 0 && g_eax && off < MAX_TEXT && text_va[off] && handle == MEM32(RT() + 0xBCCu)) {
+        g_eax = text_va[off];
+        if (getenv("GNOME_TRACE_STRINGS")) { fprintf(stderr, "[textmod] string %04X from mod '%s'\n", 0x8000u | off, text_mod[off]); fflush(stderr); }
+    }
+}

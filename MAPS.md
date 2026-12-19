@@ -211,8 +211,14 @@ The map is saved as a folder, `GNome Data\Maps\<name>\`, which holds:
 
 ![Editing a new map: a few objects selected, the This map panel on the right](docs/screenshots/maps/editor-new-map-editing.jpg)
 
-There is room for 3 new deathmatch maps and 4 new team maps at a time, because the setup screen has room for 8
-rows. The ground and sky come from the map you started from, unless you pick another **Look**. A new map
+**Big maps online.** A network game names each object with a number from 1 to 255, so on a map with more than
+255 objects the game quietly renumbers the ones you added: anything that can be shot or that moves gets a
+number below 256, and ground decals, rocks, trees, triggers and markers take the numbers above (they never
+travel over the network). So a big map plays the same on every PC as long as it has no more than about 250
+units and buildings in all; the log says so if a map has more. Older versions also crashed the host when a network map had more than 40
+units and installations (a 1997 bug, now fixed).
+
+The setup screen's list scrolls, so there is room for 32 new maps at a time. The ground and sky come from the map you started from, unless you pick another **Look**. A new map
 keeps its look and the units' sides and orders in `map.json`, so everyone who has the map plays it the same.
 
 ## 6. Play it with friends
