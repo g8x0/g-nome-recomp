@@ -211,12 +211,35 @@
       "id": "gamepad",
       "label": "Controller",
       "group": "Controls",
-      "help": "Xbox-style controller: left stick drives, right stick aims. Remap the buttons in G-Nome's own launcher.",
+      "help": "Xbox-style controller: left stick speed and turning, right stick twists the torso and aims, smoothly with how far you push. Remap the buttons in G-Nome's own launcher.",
       "choices": [
         { "label": "On", "set": { "input.gamepad": "true" } },
         { "label": "Off", "set": { "input.gamepad": "false" } }
       ],
       "defaults": { "input.gamepad": "true" }
+    },
+    {
+      "id": "gamepad-throttle",
+      "label": "Controller Throttle",
+      "group": "Controls",
+      "help": "Direct: the left stick is the speed, let go to stop (MechWarrior 5 with throttle decay). Hold: the throttle stays where you leave it.",
+      "choices": [
+        { "label": "Direct", "set": { "input.gamepad-throttle": "\"direct\"" } },
+        { "label": "Hold", "set": { "input.gamepad-throttle": "\"hold\"" } }
+      ],
+      "defaults": { "input.gamepad-throttle": "\"direct\"" }
+    },
+    {
+      "id": "gamepad-aim",
+      "label": "Controller Aim Speed",
+      "group": "Controls",
+      "help": "How fast the right stick twists the torso and tilts the guns.",
+      "choices": [
+        { "label": "Slow", "set": { "input.gamepad-aim": "\"6\"" } },
+        { "label": "Normal", "set": { "input.gamepad-aim": "\"10\"" } },
+        { "label": "Fast", "set": { "input.gamepad-aim": "\"15\"" } }
+      ],
+      "defaults": { "input.gamepad-aim": "\"10\"" }
     },
     {
       "id": "killcam",

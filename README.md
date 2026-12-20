@@ -52,6 +52,7 @@ Something broke? In the launcher, **Tools > Make a bug report**, then [open an i
 
 ## What's new
 
+- **0.1.29**: **smooth controller**. The sticks now steer and aim smoothly in proportion to how far you push them, instead of stuttering, and the left stick sets your speed directly through the game's own 1997 joystick throttle: push to walk, let go to stop, pull back to reverse (MechWarrior 5 style; *Hold* keeps the classic throttle). New *Controller aim speed* and *Stick dead zone* settings. Thanks to the tester with the Elite 2 controller who reported it.
 - **Modding showcase: the GN-HAWC Mk II** (Mod browser, works with 0.1.28): a modern Sentry HAWC made in Blender 5.3 with 1024 x 1024 full-colour textures, about nine times the detail of the 1997 model, walking, fighting and blowing up with the game's own animations. Watch it [walk](https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/hawc-mk2-orbit.mp4) and [fight, with sound](https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/hawc-mk2-fight.mp4); how it was made, step by step: [MODDING.md](MODDING.md#showcase-the-gn-hawc-mk-ii). Model mods now get full-colour textures at any size in Hardware 3D, and a texture bug that drew new textures white is fixed in `tools/gnome_models.py`.
 - **0.1.28**: **team maps**: units and buildings can fight for Team 1 or Team 2, come back a while after they are destroyed, and a team's headquarters can decide the game, so you can build lane battles in the [map editor](https://carl-prewitt.com/gnome-map-editor/). Two new mods in the Mod browser: **Three Lanes** (Merc vs Darken, three lanes of towers and marching HAWCs) and **Convoy: the turret field** (DarthBotto's idea: a pop-up turret field on 1-3 that goes quiet once you dial in the convoy's code). The editor now warns when a map has too many units to play online.
 - **0.1.27**: a fix for a **1997 crash** that took the host down at the start of any network game with more than 40 tanks, HAWCs and turrets (big custom maps, and co-op missions), **big maps online** (more than 255 objects stay in sync between players), room for **32 new maps** in the setup list, and **text mods**: change mission objectives, mission names and labels with a `Text.txt` ([how](MODDING.md#text-objectives-mission-names-labels)).
@@ -87,7 +88,7 @@ The launcher has a page for each area. *Page > Setting* below means: that page i
 | **Pilot health on screen** when you are on foot (red at 25%) | *Gameplay > Pilot health on screen* | On by default |
 | **Photo mode**: freeze the mission and fly a free camera | **F7** in a mission | F5 saves a PNG to `Pictures\G-Nome` |
 | **MechWarrior-style controls**: mouse aim and torso twist, WASD | *Controls > MechWarrior-style mouse and WASD* | See [Controls](#controls) |
-| **Controller** (any Xbox-style pad), every button remappable | *Controls* page | Optional inverted aim |
+| **Controller** (any Xbox-style pad), smooth analog turning, aiming and speed, every button remappable | *Controls* page | Direct or hold throttle, aim speed, dead zone, inverted aim |
 | Fixes for 1997 bugs: pilots ejected into ridges and units stuck in walls are freed, recentering lands exactly on centre, IFF codes show from the start | always on | |
 
 ### Multiplayer ([MULTIPLAYER.md](MULTIPLAYER.md))
@@ -146,6 +147,8 @@ All mod settings are on the launcher's **Mods** page, which also has the buttons
 | F7 | Photo mode (F5 saves a picture) | F8 | Spectator camera in a network game |
 
 **MechWarrior-style controls** (*Controls > MechWarrior-style mouse and WASD*, off by default): the mouse twists the torso and aims, W/S throttle, A/D turn, left and right mouse buttons fire weapons 1 and 2. Auto-Tracking, Auto-Pilot and Next Waypoint move from W, A, S to T, G, N; every other key stays. *Mouse sensitivity* and *Invert mouse aim* are on the same page.
+
+**Controller:** left stick forward and back is your speed (let go to stop, pull back to reverse) and left and right turns the legs; right stick twists the torso and aims the guns, gently or fast depending on how far you push; RT/LT/RB/LB fire weapons 1-4. Prefer the classic throttle that stays where you leave it? *Controls > Controller throttle > Hold*. *Controller aim speed* and *Stick dead zone* are there too.
 
 ## Screenshots
 

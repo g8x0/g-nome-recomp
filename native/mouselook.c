@@ -88,7 +88,10 @@ void gn_check_action(void) {
     uint32_t table = MEM32(g_esp + 8), action = MEM32(g_esp + 16);
     sub_1010C631();
     extern int gnome_freecam_active(void);
-    if (!on || table != 2544 || (int32_t)g_eax == -1 || gnome_freecam_active()) return;   /* nothing while watching (freecam.c) */
+    if (table != 2544 || gnome_freecam_active()) return;   /* nothing while watching (freecam.c) */
+    extern void gnome_pad_check(uint32_t action, uint32_t *answer);
+    gnome_pad_check(action, &g_eax);                         /* the controller's sticks (gamepad.c) */
+    if (!on || (int32_t)g_eax == -1) return;
     if (action == 5 || action == 6 || action == 0 || action == 1) play_until = timeGetTime() + 300;
     if (!active) return;
     int held = 0;

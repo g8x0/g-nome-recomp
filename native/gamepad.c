@@ -10,8 +10,9 @@
  *     (probe_input.c), and every mapped key is also posted to the game's own
  *     window (class VIEW_CLASS) as WM_KEYDOWN/WM_KEYUP on each edge, so both
  *     the polled and the message-driven actions see a keyboard;
- *   - analog sticks drive the digital turn/tilt/twist keys by pulse-width
- *     modulation over a short period, so deflection sets the turn rate.
+ *   - in a mission the sticks do not go through keys at all (gn_check_action in
+ *     mouselook.c asks gnome_pad_check, gn_range_axis answers the game's own joystick
+ *     axis, see "Sticks in play" below); on menus the left stick still gives arrows.
  *
  * Default layout (G-Nome default key map):
  *   Left stick X  turn (Left/Right)          Left stick Y  throttle (+ / -)
@@ -22,7 +23,8 @@
  *
  * Every button and trigger can be reassigned: GNOME_PAD_MAP (see read_map).
  * GNOME_GAMEPAD=0 turns it off. GNOME_GAMEPAD_INVERT=1 makes right-stick-up
- * aim down. GNOME_PAD_SIM="sec=field:value,..." (tests only) replaces the
+ * aim down. GNOME_PAD_THROTTLE=direct (default) or hold, GNOME_PAD_DEADZONE (percent,
+ * default 10), GNOME_PAD_AIM (aim speed 1-20, default 10), GNOME_TRACE_PAD=1 logs. GNOME_PAD_SIM="sec=field:value,..." (tests only) replaces the
  * controller with a scripted one: fields lx ly rx ry lt rt buttons(hex). */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -31,6 +33,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <mmsystem.h>
+#include "native32.h"
 
 typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } pad_state;
 typedef struct { DWORD packet; pad_state pad; } xinput_state;
@@ -62,12 +66,47 @@ static void press(int vk, int down) {
     UINT scan = MapVirtualKeyA(vk, 0);
     PostMessageA(h, down ? WM_KEYDOWN : WM_KEYUP, vk, down ? (1 | scan << 16) : (0xC0000001u | scan << 16));
 }
-/* Deflection beyond the dead zone -> fraction of each PWM period the key is held. */
-static int pwm(long v, long dead, DWORD now, int period_ms) {
-    long a = labs(v); if (a <= dead) return 0;
-    float f = (float)(a - dead) / (32767 - dead); if (f > 1) f = 1;
-    if (f > 0.92f) return 1;
-    return (float)(now % (DWORD)period_ms) < f * period_ms;
+/* Sticks in play.
+ *
+ * 1997 G-Nome only knows held keys for turning, torso twist and gun tilt: a turn key sets the legs to
+ * full turn rate (scripts 1972/1973), a twist key a direction (1967), a tilt key speeds the guns up
+ * while held and lets them coast down when released (1961). The first version pulsed those keys in
+ * 120 ms windows, so half a stick turned for 60 ms, stopped for 60 ms: the jerky turning and aiming a
+ * tester with an Elite 2 reported (2026-12-20). Now the game's own once-a-tick question "is this
+ * action held?" (CheckActionState) is answered from the stick, and each tick is spent like a
+ * sigma-delta modulator: deflection d earns d x (time since the last tick) of hold, and the action is
+ * held this tick only when it has earned half a tick. Half deflection holds every other tick, a
+ * quarter every fourth, evenly spread, and every hold lands on a tick the game sees.
+ *
+ * The throttle needs none of that: the game has an analog joystick throttle from 1997 (script 1975:
+ * when action 72 is bound it sets the speed to RangeJoystickAxis(2546, 72, min, max, 1), the centred
+ * form, so a centred stick is a stop). gn_range_axis answers it from the left stick. GNOME_PAD_THROTTLE
+ * picks the feel, the two modern MechWarrior choices: direct (MechWarrior 5's "throttle decay": speed
+ * follows the stick, let go to stop, pull back to reverse) or hold (classic: the stick moves a
+ * throttle that stays where you leave it). Turning the stick is ignored while the keyboard's +/-
+ * (or W/S with mouse controls) were the last throttle used, so a keyboard player with a pad plugged
+ * in keeps the 1997 throttle.
+ *
+ * Shaping, from current practice for analog sticks: a scaled radial dead zone (output starts at zero
+ * at the edge of the dead zone instead of jumping, no snapping to the axes), then a power curve, so
+ * small movements are fine and full deflection is full speed (turning 1.5, aiming 2.0, which gives
+ * the slow precise end that aiming wants), then on the left stick a small cross dead zone per axis
+ * so pushing straight ahead does not also turn the legs a little. */
+static float dz = 0.10f, aim_gain = 1.0f;
+static volatile float s_turn, s_thr, s_twist, s_pitch;   /* shaped sticks, -1..1 (pitch + = aim up) */
+static volatile DWORD play_until;                        /* the game polled the controls lately */
+static int throttle_hold, trace_pad;
+static float curve(float v, float e) { float a = fabsf(v); return (v < 0 ? -1 : 1) * powf(a > 1 ? 1 : a, e); }
+static void shape(SHORT sx, SHORT sy, float e, float ey, float cross, float *ox, float *oy) {
+    float x = sx / 32767.0f, y = sy / 32767.0f, m = sqrtf(x * x + y * y);
+    if (m <= dz) { *ox = *oy = 0; return; }
+    float k = ((m > 1 ? 1 : m) - dz) / (1 - dz) / m;   /* scaled radial */
+    x *= k; y *= k;
+    if (cross > 0) {
+        x = fabsf(x) <= cross ? 0 : (x - (x < 0 ? -cross : cross)) / (1 - cross);
+        y = fabsf(y) <= cross ? 0 : (y - (y < 0 ? -cross : cross)) / (1 - cross);
+    }
+    *ox = curve(x, e); *oy = curve(y, ey);
 }
 static void read_pad(pad_state *p, int *ok) {
     *ok = 0;
@@ -114,19 +153,16 @@ static DWORD WINAPI poll_thread(void *unused) {
         pad_state p; int ok; memset(&p, 0, sizeof p); read_pad(&p, &ok);
         if (ok != was_connected) { fprintf(stderr, "[gamepad] controller %s\n", ok ? "connected" : "disconnected"); was_connected = ok; }
         if (!ok) memset(&p, 0, sizeof p);
-        DWORD now = GetTickCount();
-        const long dead = 7849, dead_r = 8689;   /* XInput's recommended dead zones */
-        int ry = invert ? -p.ry : p.ry;
+        DWORD now = timeGetTime();
+        float t, th, tw, pi;
+        shape(p.lx, p.ly, 1.5f, 1.0f, 0.12f, &t, &th);   /* throttle linear: half stick, half speed */
+        shape(p.rx, invert ? (SHORT)-(p.ry < -32767 ? -32767 : p.ry) : p.ry, 2.0f, 2.0f, 0, &tw, &pi);
+        s_turn = t; s_thr = th; s_twist = tw; s_pitch = pi;
         memset(want, 0, sizeof want);
-        want[VK_LEFT]  = p.lx < 0 && pwm(p.lx, dead, now, 120);
-        want[VK_RIGHT] = p.lx > 0 && pwm(p.lx, dead, now, 120);
-        want[VK_ADD]      = p.ly >  16000;      /* throttle up / down, held like the numpad keys */
-        want[VK_SUBTRACT] = p.ly < -16000;
-        /* Up tilts the gun down in G-Nome, so stick up (aim up) holds Down. */
-        want[VK_DOWN] = ry > 0 && pwm(ry, dead_r, now, 120);
-        want[VK_UP]   = ry < 0 && pwm(ry, dead_r, now, 120);
-        want[VK_OEM_COMMA]  = p.rx < 0 && pwm(p.rx, dead_r, now, 120);
-        want[VK_OEM_PERIOD] = p.rx > 0 && pwm(p.rx, dead_r, now, 120);
+        if ((int)(play_until - now) <= 0) {     /* menus: the left stick is the arrow keys */
+            want[VK_LEFT] = t < -0.5f; want[VK_RIGHT] = t > 0.5f;
+            want[VK_UP] = th > 0.5f; want[VK_DOWN] = th < -0.5f;
+        }
         for (int c = 0; c < C_COUNT; c++) {
             int down = c == C_LT ? p.lt > 64 : c == C_RT ? p.rt > 64 : (p.buttons & bits[c]) != 0;
             if (down && control_vk[c]) want[control_vk[c]] = 1;
@@ -137,9 +173,95 @@ static DWORD WINAPI poll_thread(void *unused) {
     }
     return 0;
 }
+/* Sigma-delta over game ticks (see "Sticks in play"). Both actions of a pair are asked in one tick,
+   so the second reuses the first's decision. */
+typedef struct { double acc; DWORD last, decided; int dir; const char *name; int ticks, held; DWORD since; float v; } tick_axis;
+static tick_axis ta_turn = { .name = "turn" }, ta_twist = { .name = "twist" }, ta_pitch = { .name = "pitch" };
+static int traced(tick_axis *a, int d) {      /* GNOME_TRACE_PAD: each second, how many ticks were held */
+    if (!trace_pad) return d;
+    DWORD now = timeGetTime();
+    if (!a->since) a->since = now;
+    a->ticks++; a->held += d != 0;
+    if (now - a->since >= 1000) {
+        if (a->held) fprintf(stderr, "[gamepad] %s %.2f: held %d of %d ticks\n", a->name, a->v, a->held, a->ticks);
+        a->since = now; a->ticks = a->held = 0;
+    }
+    return d;
+}
+static int tick_dir(tick_axis *a, float v) {
+    DWORD now = timeGetTime();
+    if (a->decided && now - a->decided < 4) return a->dir;
+    DWORD dt = a->last && now - a->last < 200 ? now - a->last : 33;
+    if (dt < 5) dt = 5;
+    a->last = a->decided = now;
+    if (v == 0 || (v > 0) != (a->v > 0)) a->acc = 0;  /* let go or reversed: start fresh */
+    a->v = v;
+    if (v == 0) return traced(a, a->dir = 0);
+    a->acc += v * dt;
+    if (a->acc > dt) a->acc = dt;                     /* full deflection: held every tick, no backlog */
+    if (a->acc < -(double)dt) a->acc = -(double)dt;
+    if (a->acc >= dt * 0.5) { a->acc -= dt; return traced(a, a->dir = 1); }
+    if (a->acc <= -(double)dt * 0.5) { a->acc += dt; return traced(a, a->dir = -1); }
+    return traced(a, a->dir = 0);
+}
+int gnome_key_physical(int vk);
+int gnome_mouselook_on(void);
+static int pad_throttle;          /* the left stick owns the throttle (action 72) */
+static float held_throttle;       /* hold mode: where the throttle was left, -1..1 */
+static DWORD held_at;
+/* CheckActionState's answer for the player's controls (mouselook.c, gn_check_action). *answer is the
+   game's own; -1 (not allowed now) is kept, except for the joystick throttle the game never binds. */
+void gnome_pad_check(uint32_t action, uint32_t *answer) {
+    if (!active) return;
+    DWORD now = timeGetTime();
+    if (action == 0 || action == 1 || action == 5 || action == 6) play_until = now + 300;
+    if (action == 72) {
+        int keys = gnome_key_physical(VK_ADD) || gnome_key_physical(VK_SUBTRACT) ||
+                   (gnome_mouselook_on() && (gnome_key_physical('W') || gnome_key_physical('S')));
+        if (keys && pad_throttle) { pad_throttle = 0; if (trace_pad) fprintf(stderr, "[gamepad] keyboard throttle\n"); }
+        else if (!keys && s_thr != 0 && !pad_throttle) {
+            pad_throttle = 1; held_at = 0; held_throttle = 0;
+            if (trace_pad) fprintf(stderr, "[gamepad] stick throttle (%s)\n", throttle_hold ? "hold" : "direct");
+        }
+        if (pad_throttle) *answer = 0;               /* bound: script 1975 asks RangeJoystickAxis */
+        return;
+    }
+    if ((int32_t)*answer == -1) return;
+    int d = 0;
+    switch (action) {
+    case 0: case 1: d = tick_dir(&ta_turn, s_turn); if ((action == 0 && d < 0) || (action == 1 && d > 0)) *answer = 1; break;
+    case 5: case 6: d = tick_dir(&ta_twist, s_twist * aim_gain); if ((action == 5 && d < 0) || (action == 6 && d > 0)) *answer = 1; break;
+    /* 7 "Pitch Down" is the guns going up on screen (mouselook.c), so stick up holds 7 */
+    case 7: case 8: d = tick_dir(&ta_pitch, s_pitch * aim_gain); if ((action == 7 && d > 0) || (action == 8 && d < 0)) *answer = 1; break;
+    }
+}
+/* RENDER's RangeJoystickAxis(ctx, bindings, action, min, max, centred), cdecl. */
+void sub_1010D184(void);
+void gn_range_axis(void) {
+    if (!active || !pad_throttle || MEM32(g_esp + 12) != 72) { sub_1010D184(); return; }
+    int32_t lo = (int32_t)MEM32(g_esp + 16), hi = (int32_t)MEM32(g_esp + 20);
+    float f = s_thr;
+    if (throttle_hold) {
+        DWORD now = timeGetTime(), dt = held_at && now - held_at < 200 ? now - held_at : 0;
+        held_at = now;
+        held_throttle += f * dt / 1500.0f;          /* full stick: stop to full speed in 1.5 s */
+        if (held_throttle > 1) held_throttle = 1;
+        if (held_throttle < -1) held_throttle = -1;
+        f = held_throttle;
+    }
+    int32_t v = f >= 0 ? (int32_t)(f * hi + (f * hi >= 0 ? 0.5f : -0.5f)) : lo < 0 ? (int32_t)(-f * lo - 0.5f) : lo;
+    if (v > hi) v = hi;
+    if (v < lo) v = lo;
+    g_eax = (uint32_t)v;
+    if (trace_pad) { static int32_t was = 0x7FFFFFFF; if (v != was) fprintf(stderr, "[gamepad] throttle %d (%d..%d)\n", v, lo, hi); was = v; }
+}
 void gnome_gamepad_init(void) {
     const char *e = getenv("GNOME_GAMEPAD");
     if (e && atoi(e) == 0) return;
+    if ((e = getenv("GNOME_PAD_DEADZONE")) && *e) { int d = atoi(e); if (d < 0) d = 0; if (d > 40) d = 40; dz = d / 100.0f; }
+    if ((e = getenv("GNOME_PAD_AIM")) && *e) { int a = atoi(e); if (a < 1) a = 1; if (a > 20) a = 20; aim_gain = a / 10.0f; }
+    throttle_hold = (e = getenv("GNOME_PAD_THROTTLE")) && !_stricmp(e, "hold");
+    trace_pad = (e = getenv("GNOME_TRACE_PAD")) && atoi(e) != 0;
     invert = getenv("GNOME_GAMEPAD_INVERT") && atoi(getenv("GNOME_GAMEPAD_INVERT")) != 0;
     read_map();
     started = GetTickCount();

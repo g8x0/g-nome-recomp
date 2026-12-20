@@ -6,6 +6,26 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## Smooth controller (2026-12-20, 0.1.29)
+
+- Report (RecompLauncher, Elite 2 pad): jerky turning/aiming, forward/back/"sliding" awkward. Cause: gamepad.c pulsed
+  arrow/,/. keys in 120 ms PWM windows (turn 1972/1973 is full rate or nothing, twist 1967 a direction, pitch 1961
+  has momentum), and the left stick held numpad +/-, a throttle that stays set, so the mech kept walking.
+- Now in play the sticks never become keys. gn_check_action (mouselook.c) calls gnome_pad_check for every
+  CheckActionState: actions 0/1 turn, 5/6 twist, 7/8 pitch are answered per game tick by a sigma-delta modulator
+  (deflection x dt earns hold, held when half a tick is earned; ~30 ticks/s measured; 0.21 stick = 7 of 31 ticks).
+  -1 answers are kept. Menus (controls not polled for 300 ms) still get arrows from the left stick at half deflection.
+- Throttle: script 1975 already had a 1997 joystick throttle: when action 72 is bound it sets speed to
+  RangeJoystickAxis(2546, 72, min p36, max p35, centred=1) (RENDER 0x1010D184, decomp 0x1000d184). The pad answers 72
+  with 0 (bound) and gn_range_axis returns the stick: direct (default, MW5 "throttle decay") or GNOME_PAD_THROTTLE=hold
+  (stick moves a held throttle, full stick 0 -> max in 1.5 s). Physical +/- (or W/S with mouselook) hands the
+  throttle back to the keys until the stick moves again. Mission 1-3 HAWC: -15..71.
+- Shaping: scaled radial dead zone (GNOME_PAD_DEADZONE, default 10 %), curve 1.5 turn / 1.0 throttle / 2.0 aim,
+  12 % cross dead zone on the left stick so straight ahead does not turn. GNOME_PAD_AIM 1-20 scales aim.
+  Launcher: input.gamepad-throttle / -aim / -deadzone; RecompLauncher manifest has throttle + aim speed.
+- Tests: GNOME_PAD_SIM + GNOME_TRACE_PAD=1 (throttle values, "turn 0.21: held 7 of 31 ticks" each second).
+  Verified 1-3: forward/stop/reverse, hold ramp, turn/twist/pitch ratios, keyboard + then stick then - hand-over.
+
 ## Model mod showcase: GN-HAWC Mk II (2026-12-19, no game release)
 
 - **Bug found and fixed in tools/gnome_models.py:** a new texture in a model mod drew plain WHITE in game unless
