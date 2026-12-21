@@ -406,7 +406,7 @@ static void gn_step_twist(void) {                                 /* cdecl (ctx,
     int32_t rest = gn_twist[i].target - gn_unit_prop(data, twist_prop);
     if (rest - (int32_t)g_eax >= -200 && rest - (int32_t)g_eax <= 200) g_eax = (uint32_t)rest;   /* only ever a truncation's worth */
 }
-int gnome_mouselook_on(void);void gn_check_action(void);int gnome_gamepad_active(void);void gn_range_axis(void);
+int gnome_mouselook_on(void);void gn_check_action(void);int gnome_gamepad_active(void);void gn_range_axis(void);int gnome_view_distance(void);void gn_set_camera_clipping(void);void gn_set_fog_depth(void);
 recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x101177A4u) return gn_step_twist;                  /* RENDER StepTwist / SetTargetTwistAngle: torso lands on its angle */
     if (va == 0x10117408u) return gn_set_twist_angle;
@@ -420,6 +420,8 @@ recomp_func_t recomp_lookup_manual(uint32_t va) {
     if (va == 0x102029CBu) return gn_dp_deinit;                   /* NETGN's DPDeInit and RENDER's DSPlayWave: menu_ambience */
     if (va == 0x1011FD0Cu) return gn_play_wave;
     if (va == 0x1010C631u && (gnome_mouselook_on() || gnome_gamepad_active())) return gn_check_action;   /* RENDER's CheckActionState: mouselook.c, gamepad.c */
+    if (va == 0x10109E99u && gnome_view_distance() != 100) return gn_set_camera_clipping;   /* draw distance: viewdist.c */
+    if (va == 0x1010A108u && gnome_view_distance() != 100) return gn_set_fog_depth;
     if (va == 0x1010D184u && gnome_gamepad_active()) return gn_range_axis;   /* RENDER's RangeJoystickAxis: the pad's throttle, gamepad.c */
     {extern recomp_func_t gnome_test_kill_lookup(uint32_t);recomp_func_t t=gnome_test_kill_lookup(va);if(t)return t;}   /* timertrace.c: tests only */
     {extern recomp_func_t gnome_modes_lookup(uint32_t);recomp_func_t m=gnome_modes_lookup(va);if(m)return m;}   /* modes.c: NETGN DPReceiveMsg, the mode in message 1008 */

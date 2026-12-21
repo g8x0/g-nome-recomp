@@ -6,6 +6,25 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## Draw distance, full detail, soft-only shadows (2026-12-20, 0.1.30; issue #1, DarkShadowRage)
+
+- **Draw distance** (`native/viewdist.c`, GNOME_VIEW_DISTANCE percent 100-400, launcher graphics.view-distance
+  100/150/200/300): script 2529 sets SetCameraClipping(10, 3000/5000/7000) from the game's Detail option G2117
+  (menu 6953); script 2514 sets SetFogDepthColor(depth from table 2512 col 2, rgb). Both builtins are answered
+  (manual overrides 0x10109E99 / 0x1010A108): far plane and haze depth scaled by the same factor, args restored
+  after the call. Verified 1-3 at 3x: hills, base and trees show where 1x had a haze wall. Both renderers.
+- **Full detail** (`native/modelimport.c` keep_close_bands, GNOME_FULL_DETAIL=1, graphics.full-detail): LOD is
+  OB3D/OPRT band records {2, min, max, 19, script}; RENDER 0x10029059 runs a band's script when the camera's
+  distance enters it (HAWCs 2147/2148/2149/2150 swap models; 2155-2163 perspective/double-face/hints;
+  2143/2144, 2090/2092/2140 ObjectSetState). 1,136 bands, all visual. On load (ResLoadResource hook, now
+  installed when full detail is on even with model mods off) the min-0 band gets max 1e9 and the others are
+  moved to 2e9..3e9. Verified: GNOME_TRACE_UNITS now prints prop 92 (`lod`): row 3 lod 2 without, lod 0 with.
+- **Soft-only shadows** (`native/rw_gpu_live.c`, GNOME_HARD_SHADOWS=0, graphics.hard-shadows): the 1997 shadows are
+  polygons textured BLACKMAP.BMP (128x128, every texel index 181, hash 53C405F04C3F1DED, in 292 texture lists);
+  the GPU path marks that texture's cache slot and returns 1 (handled, nothing drawn). A "black texels" test
+  failed because the palette fades in; a flat-clump test failed too. Hardware 3D only. RecompLauncher's Sun
+  Shadows has "On, Soft Only"; the manifest also has Draw Distance and Full Detail.
+
 ## Smooth controller (2026-12-20, 0.1.29)
 
 - Report (RecompLauncher, Elite 2 pad): jerky turning/aiming, forward/back/"sliding" awkward. Cause: gamepad.c pulsed

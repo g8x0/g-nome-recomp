@@ -153,6 +153,32 @@ static uint32_t original_id(uint32_t res, uint32_t id) {
     return id;
 }
 
+/* GNOME_FULL_DETAIL=1 (launcher: Graphics > Full detail at any distance): objects never switch to their
+   simpler models. Every object (OB3D/OPRT, types 9 and 10) lists distance bands, records
+   {2, min, max, 19, script}: the engine (RENDER 0x10029059, per frame) runs a band's script when the object's
+   distance from the camera enters it. All 1,136 bands in the game are drawing choices only: the 1997 game
+   swaps HAWCs to medium and far models (scripts 2147-2150, 2153/2154), turns off perspective-correct
+   texturing and double-sided faces far away (2155-2163), and lets far objects stop animating (2143/2144,
+   2090/2092/2140: ObjectSetState). Here, as the object's bytes are loaded, the band nearest the camera is
+   stretched to every distance and the others are moved out of reach, so whatever an object is like up
+   close it stays like at any range. (Bands only start at the camera: the first is always min 0.) */
+static int full_detail = -1;
+static void keep_close_bands(uint8_t *b, uint32_t n) {
+    if (n < 8 || (memcmp(b, "OB3D", 4) && memcmp(b, "OPRT", 4))) return;
+    uint32_t p = 8; int first = 1;
+    while (p + 4 <= n) {
+        uint32_t k; memcpy(&k, b + p, 4);
+        if (k == 1 || k == 6) p += 12;
+        else if (k == 8) p += 8;
+        else if (k == 2 && p + 20 <= n) {
+            float lo, hi; memcpy(&lo, b + p + 4, 4); memcpy(&hi, b + p + 8, 4);
+            if (first && lo <= 0) { hi = 1e9f; first = 0; } else { lo = 2e9f; hi = 3e9f; }
+            memcpy(b + p + 4, &lo, 4); memcpy(b + p + 8, &hi, 4);
+            p += 20;
+        } else break;                   /* 7: the properties, the last record */
+    }
+}
+
 /* ResLoadResource(res, id, u32 *size), stdcall; RTLIB32's direct calls reach it through
    tools/patch_lift.py, RENDER.R32's through the import table. */
 void gnome_load_resource(void) {
@@ -179,6 +205,7 @@ void gnome_load_resource(void) {
                 if (buf) {
                     memcpy((void *)(uintptr_t)buf, b, n);
                     if (have == 11) { MEM32(buf) = buf + 0x3C; MEM32(buf + 8) = 1; }   /* as RTLIB32 does for tables */
+                    if (full_detail && (have == 9 || have == 10)) keep_close_bands(b, n), memcpy((void *)(uintptr_t)buf, b, n);
                     if (size_out) MEM32(size_out) = n;
                     MEM32(res + 0x450) = 0;
                     static int said[MODS]; int k = (int)(m - mods);
@@ -190,10 +217,16 @@ void gnome_load_resource(void) {
         }
     }
     sub_10045893();
+    if (full_detail && (want == 9 || want == 10) && g_eax) {
+        uint32_t n = size_out ? MEM32(size_out) : 0;
+        if (n) keep_close_bands((uint8_t *)(uintptr_t)g_eax, n);
+    }
 }
 
 void gnome_modelimport_init(void) {
     init();
-    if (!enabled) { fprintf(stderr, "[model-mods] off (GNOME_MODEL_MODS=0)\n"); if (!tracing) return; enabled = 0; }
+    { const char *e = getenv("GNOME_FULL_DETAIL"); full_detail = e && atoi(e) != 0; }
+    if (full_detail) fprintf(stderr, "[detail] full detail at any distance: objects keep their close-up models\n");
+    if (!enabled) { fprintf(stderr, "[model-mods] off (GNOME_MODEL_MODS=0)\n"); if (!tracing && !full_detail) return; enabled = 0; }
     native32_replace(0x10045893, gnome_load_resource);
 }

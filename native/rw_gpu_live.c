@@ -114,7 +114,7 @@ static int skip_software(void){if(skip_cached<0){const char *e=getenv("GNOME_GPU
    learned one-pixel GDI offset); GDI clips there, so these copies clip too. */
 static int clip_w(int x,int w){return x>=W?0:x+w>W?W-x:w;}
 static int clip_h(int y,int h){return y>=H?0:y+h>H?H-y:h;}
-static struct {uint32_t texture,pixels,hash,tint;int level,dumped;unsigned used,version;uint64_t th;gpu3d_tex *gpu,*repl;} cache[CACHE];
+static struct {uint32_t texture,pixels,hash,tint;int level,dumped,shadow;unsigned used,version;uint64_t th;gpu3d_tex *gpu,*repl;} cache[CACHE];
 static unsigned palette_steady; /* scenes the palette has not changed for (export waits for it: a mission's first scene has an unset, black palette) */
 /* Is guest memory [p, p+n) committed and readable? Called for every polygon and vertex, so the answers are kept
    per region (a few, most recent first) for one frame: VirtualQuery per call was 40% of the game thread's time on
@@ -279,6 +279,11 @@ static void wide_sky(void){
     sky_quad(x0,bottom,x1,2.0f*H,0,0,0,0,NULL,0xFF000000u|floor);
 }
 static int last_slot=-1;   /* the cache slot texture() last returned, for gnome_gpu_live_texture */
+/* GNOME_HARD_SHADOWS=0 (launcher: Graphics > The game's own shadows, off): with soft shadows on, the 1997 black
+   shadow shapes under units and buildings (polygons textured with BLACKMAP.BMP, nothing else uses it) are not drawn, so
+   only the sun's soft shadows remain (asked for by DarkShadowRage, 2026-12-15). Hardware 3D only. */
+static int hide_hard_shadows(void){static int v=-1;if(v<0){const char *e=getenv("GNOME_HARD_SHADOWS");v=e&&*e&&atoi(e)==0;
+    if(v)fprintf(stderr,"[light] the game's own black shadows are hidden\n");}return v;}
 static gpu3d_tex *texture(uint32_t t,int level,uint32_t *tint){
     if(!readable(t,24))return NULL;uint32_t r=MEM32(t+20);if(!readable(r,20)||MEM32(r+12)!=8)return NULL;
     unsigned w=MEM32(r+4),h=MEM32(r+8),pitch=MEM32(r+16),pixels=MEM32(t+4),frames=MEM32(t+8);
@@ -295,6 +300,10 @@ static gpu3d_tex *texture(uint32_t t,int level,uint32_t *tint){
         if(hash!=cache[slot].hash||pixels!=cache[slot].pixels||!(cache[slot].gpu||cache[slot].repl)){
             const uint8_t *px=(const uint8_t*)(uintptr_t)pixels;
             cache[slot].repl=NULL;cache[slot].tint=0xFFFFFFFFu;
+            {   /* the game's own shadow, BLACKMAP.BMP: 128 x 128, every texel palette index 181 (whatever the palette is
+                   doing: it fades in at the start of a mission) */
+                int all=w==128&&h==128;for(unsigned y=0;y<h&&all;y++)for(unsigned x=0;x<w;x++)if(px[y*pitch+x]!=181){all=0;break;}
+                cache[slot].shadow=all;}
             if(gnome_texmod_wanted()||gnome_model_wanted()){   /* names also let replacement models find their textures */
                 /* Texture modding (texmod.c): export, and a replacement drawn
                    at its own size. The game lights a polygon by remapping the
@@ -386,7 +395,8 @@ static int handle(void){uint32_t p=MEM32(g_esp+4);if(!readable(p,0x40))return 0;
             else{int u=(int)(level/(1-f)+0.5f);level=u>31?31:u;}}
     }
     if(gnome_model_wanted()&&gnome_model_polygon(p,level)){if(!began&&!begin())return 0;return 1;}
-    uint32_t t=MEM32(m+28),r=readable(t,24)?MEM32(t+20):0,tint=0xFFFFFFFFu;gpu3d_tex *tex=t?texture(t,level,&tint):NULL;if(t&&!tex)return 0;
+    uint32_t t=MEM32(m+28),r=readable(t,24)?MEM32(t+20):0,tint=0xFFFFFFFFu;last_slot=-1;gpu3d_tex *tex=t?texture(t,level,&tint):NULL;if(t&&!tex)return 0;
+    if(tex&&last_slot>=0&&cache[last_slot].shadow&&hide_hard_shadows()){if(!began&&!begin())return 0;return 1;}
     if(!began&&!begin())return 0;
     gpu3d_vertex v[64];uint16_t idx[186];int ni=0;
     uint32_t solid=MEM32(0x1084928C),color=tint;

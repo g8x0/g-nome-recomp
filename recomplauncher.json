@@ -125,10 +125,35 @@
       "group": "Graphics (Preview)",
       "help": "Hardware 3D only. Buildings, units and ridges cast soft shadows. Uses more graphics card power.",
       "choices": [
-        { "label": "Off", "set": { "graphics.shadows": "false" } },
-        { "label": "On", "set": { "graphics.shadows": "true" } }
+        { "label": "Off", "set": { "graphics.shadows": "false", "graphics.hard-shadows": "true" } },
+        { "label": "On", "set": { "graphics.shadows": "true", "graphics.hard-shadows": "true" } },
+        { "label": "On, Soft Only", "set": { "graphics.shadows": "true", "graphics.hard-shadows": "false" } }
       ],
-      "defaults": { "graphics.shadows": "false" }
+      "defaults": { "graphics.shadows": "false", "graphics.hard-shadows": "true" }
+    },
+    {
+      "id": "view-distance",
+      "label": "Draw Distance",
+      "group": "Graphics",
+      "help": "How far you can see: the haze and the far edge move out together. Builds on the game's own Detail setting.",
+      "choices": [
+        { "label": "Original", "set": { "graphics.view-distance": "\"100\"" } },
+        { "label": "Far", "set": { "graphics.view-distance": "\"150\"" } },
+        { "label": "Very Far", "set": { "graphics.view-distance": "\"200\"" } },
+        { "label": "Maximum", "set": { "graphics.view-distance": "\"300\"" } }
+      ],
+      "defaults": { "graphics.view-distance": "\"100\"" }
+    },
+    {
+      "id": "full-detail",
+      "label": "Full Detail at Any Distance",
+      "group": "Graphics",
+      "help": "Far things keep their close-up models instead of switching to simpler ones (no popping).",
+      "choices": [
+        { "label": "Off", "set": { "graphics.full-detail": "false" } },
+        { "label": "On", "set": { "graphics.full-detail": "true" } }
+      ],
+      "defaults": { "graphics.full-detail": "false" }
     },
     {
       "id": "glow",

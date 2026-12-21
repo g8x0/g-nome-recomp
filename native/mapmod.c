@@ -340,9 +340,9 @@ static void unit_line(const char *tag, uint32_t id) {
     int32_t full = 0, left = 0, ammo = 0;
     for (uint32_t r = 0, n = t85 ? trows((uint32_t)t85) : 0; r < n && r < 64; r++) { full += (int32_t)tcell((uint32_t)t85, r, 2); left += (int32_t)tcell((uint32_t)t85, r, 3); }
     for (uint32_t r = 0, n = t66 ? trows((uint32_t)t66) : 0; r < n && r < 16; r++) ammo += (int32_t)tcell((uint32_t)t66, r, 3);
-    fprintf(stderr, "[units] %s unit %u class %d at (%.0f, %.0f) p77 %d p54 %d p113 %d p115 %d p40 %d task %d (row %d, target %d) health %d/%d ammo %d p133 %d\n",
+    fprintf(stderr, "[units] %s unit %u class %d at (%.0f, %.0f) p77 %d p54 %d p113 %d p115 %d p40 %d task %d (row %d, target %d) health %d/%d ammo %d p133 %d lod %d\n",
             tag, id, prop(o, 0), F(o + 0x0Cu)[0] * 100.0f, F(o + 0x0Cu)[2] * 100.0f, prop(o, 77), prop(o, 54), prop(o, 113), prop(o, 115), prop(o, 40),
-            task, cur, target, left, full, ammo, prop(o, 133));
+            task, cur, target, left, full, ammo, prop(o, 133), prop(o, 92));
 }
 static void trace_units(void) {
     static const char *e; static int got; static DWORD next;
