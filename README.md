@@ -52,6 +52,7 @@ Something broke? In the launcher, **Tools > Make a bug report**, then [open an i
 
 ## What's new
 
+- **0.1.31**: **invite links**. *Tools > Copy invite link* gives you a link to paste in Discord or any chat. Friends click it and press Join, and G-Nome opens already set to join your game: no code to type, no accounts, no port forwarding.
 - **0.1.30**: **see further**: *Draw distance* (up to 3x as far, either renderer), *Full detail at any distance* (HAWCs and buildings keep their close-up models, no more popping), and with Sun shadows on you can turn off *The game's own shadows* to keep only the soft ones. Requested by Leo-Tyrant ([#1](https://github.com/rages4calm/g-nome-recomp/issues/1)) and DarkShadowRage.
 - **0.1.29**: **smooth controller**. The sticks now steer and aim smoothly in proportion to how far you push them, instead of stuttering, and the left stick sets your speed directly through the game's own 1997 joystick throttle: push to walk, let go to stop, pull back to reverse (MechWarrior 5 style; *Hold* keeps the classic throttle). New *Controller aim speed* and *Stick dead zone* settings. Thanks to the tester with the Elite 2 controller who reported it.
 - **Modding showcase: the GN-HAWC Mk II** (Mod browser, works with 0.1.28): a modern Sentry HAWC made in Blender 5.3 with 1024 x 1024 full-colour textures, about nine times the detail of the 1997 model, walking, fighting and blowing up with the game's own animations. Watch it [walk](https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/hawc-mk2-orbit.mp4) and [fight, with sound](https://github.com/rages4calm/g-nome-recomp/releases/download/v0.1.28-beta/hawc-mk2-fight.mp4); how it was made, step by step: [MODDING.md](MODDING.md#showcase-the-gn-hawc-mk-ii). Model mods now get full-colour textures at any size in Hardware 3D, and a texture bug that drew new textures white is fixed in `tools/gnome_models.py`.
@@ -98,6 +99,7 @@ The launcher has a page for each area. *Page > Setting* below means: that page i
 
 | Feature | Where | Notes |
 |---|---|---|
+| **Invite links**: paste a link in chat, friends click it to join | *Tools > Copy invite link* | Everyone needs 0.1.31 or later and has opened G-Nome once. *Multiplayer > Open invite links* turns them off on your PC |
 | **Online play by code**: the host gets a 6-letter code, friends type it in | *Multiplayer > Online play*, then *Tools > Online game code* | No port forwarding, no VPN, works on Starlink and phone internet |
 | **Public game list**, with optional name and password | Host: *Multiplayer > List my game publicly*. Players: *Tools > Browse public games* | |
 | Same home network | In the game: *Network > Join* | Host may need *Tools > Allow multiplayer through Windows Firewall* once |

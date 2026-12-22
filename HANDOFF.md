@@ -6,6 +6,20 @@ Updated 2026-12-12 (Claude sessions 4, 3, 2 and review sections below; the rest 
 
 (Rewritten 2026-12-13 by the owner's instruction.) The list Codex kept here was never the owner's rules and is withdrawn: it forced workarounds. The goal: G-Nome natively recompiled, working better and looking better than it did in 1997 on modern PCs, keeping its look (fades, art). **No workarounds: fix things properly**, including deliberate, tested changes to game behaviour and G-Nome's own copies of toolkit code. Prove causes with tools; never guess. Release downloads carry no game data.
 
+## Invite links (2026-12-21, 0.1.31)
+
+- **Flow** (`desktop/Invite.cs`): Tools > Copy invite link copies `https://carl-prewitt.com/gnome-join/#CODE`. The page
+  (`tools/invite-page/`: index.html + card.jpg, static; the code is in the fragment so it never reaches the server) links to
+  `g-nome://join/CODE`; Windows runs `GNome.exe --invite "%1"`, which asks, then uses Lobby.Launch (online=join, that code).
+- **Untrusted input:** `--invite` is handled first in Main and only when it is args[0]; the link must match
+  `g-nome://join/[A-Z2-9]{6,12}` exactly, everything else is refused, and nothing starts without a click on Join.
+- **Registration:** HKCU\Software\Classes\g-nome, written at launcher start and by `--no-launcher` (released exe only), removed
+  when multiplayer.invite-links is off and the key is this copy's.
+- **Tests:** `--invite-test` (parsing and the launch environment), `--invite-link-test` (the host's dialog, clipboard untouched).
+  Done 2026-12-21: Windows opened a real link in the released build; Join started the game with join:CODE and it reached
+  the live relay; two copies met through the live relay by code. Not tested: two different PCs, or a click inside Discord.
+- **Page deploy:** upload the folder's two files to the owner's site as `gnome-join/` (add only).
+
 ## Draw distance, full detail, soft-only shadows (2026-12-20, 0.1.30; issue #1, DarkShadowRage)
 
 - **Draw distance** (`native/viewdist.c`, GNOME_VIEW_DISTANCE percent 100-400, launcher graphics.view-distance

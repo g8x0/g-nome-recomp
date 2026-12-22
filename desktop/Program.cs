@@ -9,6 +9,8 @@ internal static class Program
     {
         Portable.Apply();
         try {
+            /* An invite link from the web (Invite.cs), before every other option: whatever else such a command line holds is ignored */
+            if(args.Length>0&&args[0]==Invite.Flag)return Invite.Open(args.Length==2?args[1]:"");
             /* RecompLauncher's setup step (recomplauncher.json "prepare"): no window, progress lines on stdout */
             if(RecompLauncherPrepare.IsRequested(args))return RecompLauncherPrepare.Run(new RecompLauncherSetup(),args);
             if(ModTests.Run(args) is int modTest)return modTest;   /* tests: Mod browser, Script mods, Map mods (ModTests.cs) */
@@ -26,6 +28,8 @@ internal static class Program
             if(setupFrom>=0)return 2;
             if(args.Contains("--update-test"))return Updater.Test(new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)));   /* tests: GNOME_UPDATE_FEED, no dialogs */
             if(Array.IndexOf(args,"--online-code-test")>=0){Application.EnableVisualStyles();Online.ShowCode(null,test:true);Console.WriteLine("online code dialog: ok");return 0;}   /* tests */
+            if(args.Contains("--invite-test"))return Invite.Test();   /* tests */
+            if(args.Contains("--invite-link-test")){Application.EnableVisualStyles();var a=new GameAdapter();Invite.ShowLink(null,a.ReadSettings(a.Profiles.Single()).Values,test:true);return 0;}   /* tests: the Copy invite link dialog, clipboard left alone */
             if(Array.IndexOf(args,"--lobby-test")>=0){   /* tests: the public list and a join's code from GNOME_ONLINE_RELAY, no game started */
                 var games=Lobby.ListAsync().GetAwaiter().GetResult();Console.WriteLine($"games: {games.Count} (this launcher v{Lobby.MyVersion})");
                 foreach(var g in games){Console.WriteLine($"  {g.Name} | {g.Map} | {Lobby.ModeName(g.Mode)} | {g.Players}/{g.Max} | {g.State} | v{g.Version}{(g.Version==Lobby.MyVersion?"":" (other version: Join blocked)")} | password {g.Password}");
@@ -45,6 +49,7 @@ internal static class Program
                 /* The welcome notice and disc setup open windows, which must not happen in the launcher's process before it starts
                    (WinForms refuses SetCompatibleTextRenderingDefault after any window): run them as a quick step of their own. */
                 if (args.Contains("--first-run")) { Application.SetHighDpiMode(HighDpiMode.PerMonitorV2); Application.EnableVisualStyles(); ReleaseInfo.ShowOnce(); FirstRun.SetUpIfNeeded(); FirstRun.ArtIfMissing(null, false); return 0; }
+                if (args.Length == 0) Invite.Register();
                 Updater.CleanUp();   /* first: the welcome notice and disc setup below wait for the player */
                 if (args.Length == 0 && (ReleaseInfo.NoticeDue() || FirstRun.Needed() || FirstRun.ArtMissing()) && Environment.ProcessPath is string self)
                     System.Diagnostics.Process.Start(self, "--first-run")?.WaitForExit();
@@ -54,6 +59,7 @@ internal static class Program
                 return CompanionApplication.Run(new GameAdapter(), args); }
             /* --no-launcher: Play in RecompLauncher (recomplauncher.json "start"), straight into the game with the saved settings */
             if(!RecompLauncherSetup.Ready()){Console.Error.WriteLine("G-Nome is not set up yet: its files have not been copied from your CD.");return RecompLauncherSetup.NotSetUp;}
+            Invite.Register();
             var adapter=new GameAdapter();var profile=adapter.Profiles.Single();
             var plan=adapter.BuildLaunchPlan(profile,adapter.ReadSettings(profile).Values,false);
             var arguments=plan.Arguments.Concat(args.Where(a=>a!="--no-launcher")).ToList();

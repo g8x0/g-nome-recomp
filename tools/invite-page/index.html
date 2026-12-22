@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a G-Nome game</title>
+<meta name="description" content="A friend invited you to a G-Nome multiplayer game. Click to join.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="Join my G-Nome game">
+<meta property="og:description" content="1997 mech combat, playable online again. Click to join.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://carl-prewitt.com/gnome-join/">
+<meta property="og:image" content="https://carl-prewitt.com/gnome-join/card.jpg?v=e0dbe43f">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0f1311">
+<style>
+  /* Same colours as the G-Nome map editor. */
+  :root { --ink: #0f1311; --panel: #161c19; --line: #34413a; --text: #d9e4dc; --dim: #9aaaa0; --hud: #7dff6a; --cool: #9fe0ff; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100vh; background: var(--ink); color: var(--text); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; padding: 0 20px 48px; }
+  img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--line); border-top: 0; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 28px 0 8px; text-wrap: balance; }
+  h2 { font-size: 18px; margin: 36px 0 6px; }
+  p { margin: 0 0 14px; }
+  .code { font: 600 22px/1 Consolas, monospace; letter-spacing: .12em; color: var(--hud); }
+  .join { display: inline-block; margin: 8px 0 14px; padding: 14px 34px; background: var(--hud); color: #0b1a08; font-weight: 700; font-size: 20px; text-decoration: none; border-radius: 4px; }
+  .join:hover { background: #a5ff97; }
+  a { color: var(--cool); }
+  :focus-visible { outline: 3px solid var(--cool); outline-offset: 3px; }
+  ol { margin: 0 0 14px; padding-left: 22px; }
+  small { color: var(--dim); font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="card.jpg?v=e0dbe43f" alt="The view from a G-Nome cockpit at dusk" width="1200" height="675">
+  <section id="invited" hidden>
+    <h1>You're invited to a G-Nome game</h1>
+    <p>Game code: <span class="code" id="code"></span></p>
+    <a class="join" id="join" href="#">Join</a>
+    <p id="phone" hidden>G-Nome runs on Windows. Open this link on your PC to join.</p>
+    <p>Your browser asks to open G-Nome: say yes. Then in the game choose <b>Network &gt; Join &gt; Internet TCP/IP</b> and pick your friend's game.</p>
+    <h2>Nothing happened?</h2>
+    <ol>
+      <li>You need G-Nome 0.1.31 or later: <a href="https://github.com/rages4calm/g-nome-recomp/releases/latest">download it here</a>. It sets itself up from your own G-Nome CD.</li>
+      <li>Open G-Nome once, then come back and press Join.</li>
+    </ol>
+    <p><small>Or type the code yourself: Multiplayer &gt; Online play &gt; Join an online game.</small></p>
+  </section>
+  <section id="empty">
+    <h1>This invite link has no game code</h1>
+    <p>Part of the link may be missing. Ask your friend to send it again: in G-Nome, <b>Tools &gt; Copy invite link</b>.</p>
+    <p>New to G-Nome? <a href="https://github.com/rages4calm/g-nome-recomp">See what it is and get it</a>.</p>
+  </section>
+</main>
+<script>
+  // The code is after the #, so it stays in this browser: the website never receives it.
+  function show() {
+    const m = /^#([A-Z2-9]{6,12})$/i.exec(location.hash), code = m && m[1].toUpperCase();
+    document.getElementById('invited').hidden = !code;
+    document.getElementById('empty').hidden = !!code;
+    if (!code) return;
+    document.getElementById('code').textContent = code;
+    document.getElementById('join').href = 'g-nome://join/' + code;
+    const pc = /Windows/.test(navigator.userAgent);
+    document.getElementById('join').hidden = !pc;
+    document.getElementById('phone').hidden = pc;
+  }
+  addEventListener('hashchange', show); show();
+</script>
+</body>
+</html>

@@ -4,6 +4,13 @@ Research notes, 2026-12-12. Constraint from the owner and the streamer: **nobody
 
 ## Playing over the internet
 
+### Invite links (easiest, from 0.1.31)
+
+1. **Host:** *Tools > Copy invite link*, and paste the link in Discord or any chat. Press *Host now* there (or set *Multiplayer > Online play* to Host and press Play), then in the game *Network > Host > Internet TCP/IP*.
+2. **Friends:** click the link, press *Join* on the page, and let the browser open G-Nome. It asks before it starts; then in the game *Network > Join > Internet TCP/IP*, and pick the host's game.
+
+Friends need G-Nome 0.1.31 or later and must have opened it once, which is when Windows learns to open the links. If they have several copies, the one opened last is used. The link carries the host's online game code, so it works as long as the code does: anyone who has it can join while you host, and *Tools > Online game code > Make a new code* retires it. *Multiplayer > Open invite links* turns links off on your PC. They use the same relay as playing by code, below.
+
 ### Online play by code (recommended, from 0.1.14)
 
 Works from any connection, Starlink and phone internet included, with no port forwarding, no VPN and no accounts. Everyone needs G-Nome 0.1.14 or later.

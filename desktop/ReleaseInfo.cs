@@ -1,7 +1,7 @@
 /// <summary>The version testers see, and the one-time notice shown when they first open it.</summary>
 internal static class ReleaseInfo
 {
-    internal const string Version = "0.1.30-beta";
+    internal const string Version = "0.1.31-beta";
 
     internal const string Notice =
         "Welcome to the G-Nome beta!\n\n" +
