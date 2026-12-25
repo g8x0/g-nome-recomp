@@ -118,7 +118,7 @@ void gnome_gamelist_tick(void) {
     was = p;
 }
 
-/* JSON string body: the game's text is the ANSI code page, the launcher's is UTF-8 already */
+/* JSON string body: the game's text is the ANSI code page, the launcher's comes as UTF-8 (env_utf8) */
 static void json_str(char *out, size_t size, const char *s, int ansi) {
     wchar_t w[128]; char u[400];
     if (ansi) { MultiByteToWideChar(CP_ACP, 0, s, -1, w, 128); w[127] = 0; WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof u, NULL, NULL); u[sizeof u - 1] = 0; s = u; }
@@ -133,6 +133,14 @@ static void json_str(char *out, size_t size, const char *s, int ansi) {
 }
 
 static const char *env_or(const char *name, const char *fallback) { const char *v = getenv(name); return v && *v ? v : fallback; }
+/* A text the player typed in the launcher, as UTF-8 (getenv answers in the ANSI code page, which a text frame may
+   not hold and which has no place for other alphabets). The relay reads at most 64 characters. */
+static const char *env_utf8(const wchar_t *name, const char *fallback, char *out, int size) {
+    wchar_t w[512]; DWORD n = GetEnvironmentVariableW(name, w, 512);
+    if (!n || n >= 512) return fallback;
+    w[64] = 0;
+    return WideCharToMultiByte(CP_UTF8, 0, w, -1, out, size, NULL, NULL) ? out : fallback;
+}
 
 /* online.c (any thread): the host's listing, or 0 when this copy isn't hosting a network game right now */
 int gnome_gamelist_json(char *out, size_t size) {
@@ -140,10 +148,10 @@ int gnome_gamelist_json(char *out, size_t size) {
     if (!ready) return 0;
     EnterCriticalSection(&lock); p = now; LeaveCriticalSection(&lock);
     if (!p.host || p.where == W_MENUS) return 0;
-    char name[200], map[200], pw[200], ver[64];
-    json_str(name, sizeof name, env_or("GNOME_LIST_NAME", "G-Nome game"), 0);
+    char name[200], map[200], pw[200], ver[64], text[200];
+    json_str(name, sizeof name, env_utf8(L"GNOME_LIST_NAME", "G-Nome game", text, sizeof text), 0);
     json_str(map, sizeof map, p.map, 1);
-    json_str(pw, sizeof pw, env_or("GNOME_LIST_PASSWORD", ""), 0);
+    json_str(pw, sizeof pw, env_utf8(L"GNOME_LIST_PASSWORD", "", text, sizeof text), 0);
     json_str(ver, sizeof ver, env_or("GNOME_VERSION", "0"), 0);
     _snprintf(out, size, "{\"t\":\"list\",\"name\":\"%s\",\"map\":\"%s\",\"mode\":\"%s\",\"state\":\"%s\",\"players\":%d,\"max\":8,\"version\":\"%s\",\"password\":\"%s\"}",
               name, map, p.koth ? "koth" : p.coop ? "coop" : p.team ? "team" : "deathmatch",
