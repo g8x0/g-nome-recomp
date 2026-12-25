@@ -1,11 +1,12 @@
 ﻿/// <summary>Command-line entry points for tests of the Mod browser (no dialogs; GNOME_USER_DATA
 /// chooses the data folder):
 ///   --mod-list INDEX | --mod-install INDEX ID | --mod-remove ID
+///   --mod-off-test   switched-off mods through Update, Remove and Install again (own test mods, removed again)
 ///   --map-list | --map-restore TABLE|all | --map-set NAME on|off   Map mods (MapMods.cs) without the window
 ///   --dialog-shot mods|scripts|maps PNG [INDEX] render the Mod browser (selects the first mod), Script mods or Map mods to a PNG</summary>
 internal static class ModTests
 {
-    static readonly string[] Switches = { "--mod-list", "--mod-install", "--mod-remove", "--dialog-shot", "--map-list", "--map-restore", "--map-set" };
+    static readonly string[] Switches = { "--mod-list", "--mod-install", "--mod-remove", "--mod-off-test", "--dialog-shot", "--map-list", "--map-restore", "--map-set" };
     internal static bool IsTest(string[] args) => args.Length > 0 && Switches.Contains(args[0]);
 
     internal static int? Run(string[] args)
@@ -45,6 +46,7 @@ internal static class ModTests
                 return 0;
             case "--mod-remove":
                 ModBrowser.Remove(Arg(1)); Console.WriteLine("removed " + Arg(1)); return 0;
+            case "--mod-off-test": return OffTest();
             case "--dialog-shot":
             {
                 Application.SetHighDpiMode(HighDpiMode.SystemAware); Application.EnableVisualStyles();
@@ -68,6 +70,46 @@ internal static class ModTests
             }
         }
         return null;
+    }
+
+    /// <summary>--mod-off-test: a mod the player switched off stays off through an update, and nothing of it is left after Remove.</summary>
+    static int OffTest()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "GNome-mod-off-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        var failed = 0;
+        void Check(string what, bool ok) { if (!ok) failed++; Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}"); }
+        void Install(string id, string kind, string version, string file)
+        {
+            var zip = Path.Combine(temp, Guid.NewGuid().ToString("N") + ".zip");
+            using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            using (var text = new StreamWriter(archive.CreateEntry(file).Open())) text.Write(version);
+            var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(zip)));
+            ModBrowser.InstallAsync(new(id, id, kind, version, new(zip, sha)), new Uri(temp), null, default).GetAwaiter().GetResult();
+        }
+        try
+        {
+            const string mapId = "gnome-test-map", scriptId = "gnome-test-script";
+            var map = Path.Combine(MapModsForm.MapsRoot, mapId); var script = Path.Combine(ScriptModsForm.ModsRoot, scriptId);
+            List<MapModsForm.MapMod> Maps() => MapModsForm.Find().Where(m => Path.GetDirectoryName(m.Path) == map).ToList();
+            ScriptModsForm.ScriptMod? Script() => ScriptModsForm.Find().FirstOrDefault(m => m.Name == scriptId);
+            Install(mapId, "maps", "1", "9389.table"); MapModsForm.SetOn(Maps().Single(), false);
+            Install(mapId, "maps", "2", "9389.table");
+            Check("a map switched off stays off after an update", Maps() is [{ On: false } updated] && File.ReadAllText(updated.Path) == "2");
+            ModBrowser.Remove(mapId);
+            Check("removing a map that is switched off removes it", !Directory.Exists(map));
+            Install(scriptId, "scripts", "1", "8796.gns"); ScriptModsForm.SetOn(Script()!, false);
+            Install(scriptId, "scripts", "2", "8796.gns");
+            Check("a script mod switched off stays off after an update", Script() is { On: false });
+            ModBrowser.Remove(scriptId);
+            Check("removing a script mod that is switched off removes it", !Directory.Exists(script));
+            Install(scriptId, "scripts", "1", "8796.gns");
+            Check("a script mod installed again is on", Script() is { On: true });
+            ModBrowser.Remove(scriptId);
+        }
+        finally { Directory.Delete(temp, true); }
+        Console.WriteLine(failed == 0 ? "switched-off mods: ok" : $"switched-off mods: {failed} failed");
+        return failed == 0 ? 0 : 1;
     }
 
     static IEnumerable<Control> AllControls(Control c) => c.Controls.Cast<Control>().SelectMany(x => AllControls(x).Prepend(x));

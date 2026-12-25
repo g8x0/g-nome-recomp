@@ -238,10 +238,11 @@ internal static class ModBrowser
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             entry.ExtractToFile(file, true);
         }
-        if (previous is not null) RemoveFiles(previous);
+        var off = mine.Where(f => File.Exists(Path.Combine(root, f + ".off")) && !File.Exists(Path.Combine(root, f))).ToHashSet(StringComparer.OrdinalIgnoreCase);   /* maps switched off in Map mods stay off */
+        if (previous is not null) RemoveFiles(previous, update: true);
         foreach (var (_, relative) in plan)
         {
-            var target = Path.Combine(root, relative);
+            var target = Path.Combine(root, off.Contains(relative) ? relative + ".off" : relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Move(Path.Combine(staging, relative), target, overwrite: true);
         }
@@ -254,13 +255,14 @@ internal static class ModBrowser
     {
         var installed = Installed();
         if (!installed.TryGetValue(id, out var mod)) return;
-        RemoveFiles(mod);
+        RemoveFiles(mod, update: false);
         installed.Remove(id);
         Save(installed);
     }
 
-    /// <summary>Deletes exactly the recorded files, then folders left empty by that (up to, never including, the kind's folder).</summary>
-    static void RemoveFiles(InstalledMod mod)
+    /// <summary>Deletes exactly the recorded files (a map switched off in Map mods is named .table.off), then folders left empty by that
+    /// (up to, never including, the kind's folder). A folder's "disabled" file, which switches the mod off, survives only an update.</summary>
+    static void RemoveFiles(InstalledMod mod, bool update)
     {
         var root = Path.GetFullPath(GameAdapter.UserRoot);
         var stop = new HashSet<string>(Kinds.Values.Where(v => v.Length > 0).Select(v => Path.Combine(root, v)).Append(root).Append(Path.Combine(root, "Textures")).Append(Path.Combine(root, "Models")).Append(Path.Combine(root, "Art")), StringComparer.OrdinalIgnoreCase);
@@ -269,8 +271,14 @@ internal static class ModBrowser
             var full = Path.GetFullPath(Path.Combine(root, relative));
             if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             if (File.Exists(full)) File.Delete(full);
-            for (var dir = Path.GetDirectoryName(full); dir is not null && !stop.Contains(dir) && Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any(); dir = Path.GetDirectoryName(dir))
+            if (full.EndsWith(".table", StringComparison.OrdinalIgnoreCase) && File.Exists(full + ".off")) File.Delete(full + ".off");
+            for (var dir = Path.GetDirectoryName(full); dir is not null && !stop.Contains(dir) && Directory.Exists(dir); dir = Path.GetDirectoryName(dir))
+            {
+                var flag = Path.Combine(dir, "disabled");
+                if (!update && File.Exists(flag) && Directory.EnumerateFileSystemEntries(dir).Count() == 1) File.Delete(flag);
+                if (Directory.EnumerateFileSystemEntries(dir).Any()) break;
                 Directory.Delete(dir);
+            }
         }
     }
 }
