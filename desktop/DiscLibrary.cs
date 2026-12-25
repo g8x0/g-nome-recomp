@@ -130,7 +130,7 @@ internal static class DiscLibrary
         finally { if (temporary is not null) try { Directory.Delete(temporary, true); } catch (IOException) { } }
     }
 
-    private static void Copy(string from, string to)
+    internal static void Copy(string from, string to)
     {
         foreach (var directory in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories)) Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, directory)));
         Directory.CreateDirectory(to);

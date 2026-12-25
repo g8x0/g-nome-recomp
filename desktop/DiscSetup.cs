@@ -109,6 +109,8 @@ internal static class DiscSetup
         File.Copy(shims, Path.Combine(maps, "host-shims.dll"), true);
         var stamp = new Stamp(expected.Id, source.Describe, tracks, musicMismatches, dataMismatches, DateTime.UtcNow);
         File.WriteAllText(Path.Combine(partial, "setup.json"), JsonSerializer.Serialize(stamp, Json));
+        /* The manual scans the player added (Tools > Add the manual scans) are not on the disc: keep them. */
+        if (Directory.Exists(DiscLibrary.ScansFolder)) DiscLibrary.Copy(DiscLibrary.ScansFolder, Path.Combine(partial, "Scans"));
         if (Directory.Exists(GameRoot)) Directory.Delete(GameRoot, true);
         Directory.Move(partial, GameRoot);
         progress?.Report(new("Setup finished.", 1));
