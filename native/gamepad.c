@@ -217,6 +217,7 @@ void gnome_pad_check(uint32_t action, uint32_t *answer) {
     if (action == 0 || action == 1 || action == 5 || action == 6) play_until = now + 300;
     if (action == 72) {
         int keys = gnome_key_physical(VK_ADD) || gnome_key_physical(VK_SUBTRACT) ||
+                   held[VK_ADD] || held[VK_SUBTRACT] ||      /* a button mapped to Throttle up or down */
                    (gnome_mouselook_on() && (gnome_key_physical('W') || gnome_key_physical('S')));
         if (keys && pad_throttle) { pad_throttle = 0; if (trace_pad) fprintf(stderr, "[gamepad] keyboard throttle\n"); }
         else if (!keys && s_thr != 0 && !pad_throttle) {
