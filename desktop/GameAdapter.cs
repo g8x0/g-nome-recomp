@@ -202,7 +202,7 @@ internal sealed class GameAdapter : JsonGameAdapterBase, IGameTools, IGameDiagno
             context => BugReport.MakeAsync(context.Values, context.Owner, context.Progress), RequiresCleanDraft: false),
         new("online-code", "Online game code (hosting)",
             "Shows the code friends type to join your online game, copies it, and can make a new one. Set Multiplayer > Online play to Host, press Play, then Network > Host > Internet TCP/IP.",
-            context => { Online.ShowCode(context.Owner as IWin32Window); return Task.CompletedTask; }, RequiresCleanDraft: false),
+            context => { Online.ShowCode(context.Owner as IWin32Window, context.Values.TryGetValue("multiplayer.online-code", out var typed) ? typed.ToString() : ""); return Task.CompletedTask; }, RequiresCleanDraft: false),
         new("invite-link", "Copy invite link (hosting)",
             "Copies a link to paste in Discord or any chat. Friends click it and press Join: G-Nome opens already set to join your game, no code to type. Host now starts G-Nome hosting with that link's code.",
             context => { Invite.ShowLink(context.Owner as IWin32Window, context.Values); return Task.CompletedTask; }, RequiresCleanDraft: false),

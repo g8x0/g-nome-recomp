@@ -27,7 +27,12 @@ internal static class Program
                 Console.WriteLine(JsonSerializer.Serialize(stamp));Console.WriteLine("library: "+DiscLibrary.Ensure());return 0;}
             if(setupFrom>=0)return 2;
             if(args.Contains("--update-test"))return Updater.Test(new Progress<OperationProgress>(p=>Console.WriteLine(p.Detail)));   /* tests: GNOME_UPDATE_FEED, no dialogs */
-            if(Array.IndexOf(args,"--online-code-test")>=0){Application.EnableVisualStyles();Online.ShowCode(null,test:true);Console.WriteLine("online code dialog: ok");return 0;}   /* tests */
+            if(Array.IndexOf(args,"--online-code-test")>=0){Application.EnableVisualStyles();   /* tests: the code shown is the one the game hosts with, also with a friend's code still in the settings (clipboard left alone) */
+                var a=new GameAdapter();var wrong=0;
+                foreach(var typed in new[]{"","FRNDXX"}){var values=new Dictionary<string,JsonElement>(a.ReadSettings(a.Profiles.Single()).Values){["multiplayer.online"]=OptionValue.From("host"),["multiplayer.online-code"]=OptionValue.From(typed)};
+                    var shown=Online.ShowCode(null,typed,test:true);var hosted=a.BuildLaunchPlan(a.Profiles.Single(),values,false).Environment!["GNOME_ONLINE"];
+                    if(hosted!="host:"+shown)wrong++;Console.WriteLine($"{(hosted=="host:"+shown?"ok  ":"FAIL")} code setting \"{typed}\": shown {shown}, game started with GNOME_ONLINE={hosted}");}
+                Console.WriteLine(wrong==0?"online code dialog: ok":"online code dialog: wrong code");return wrong==0?0:1;}
             if(args.Contains("--invite-test"))return Invite.Test();   /* tests */
             if(args.Contains("--invite-link-test")){Application.EnableVisualStyles();var a=new GameAdapter();Invite.ShowLink(null,a.ReadSettings(a.Profiles.Single()).Values,test:true);return 0;}   /* tests: the Copy invite link dialog, clipboard left alone */
             if(Array.IndexOf(args,"--lobby-test")>=0){   /* tests: the public list and a join's code from GNOME_ONLINE_RELAY, no game started */
