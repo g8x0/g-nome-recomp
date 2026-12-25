@@ -21,7 +21,9 @@ internal static class Online
         return "";
     }
 
-    internal static string Clean(string code) => new string(code.ToUpperInvariant().Where(c => Alphabet.Contains(c) || c is 'I' or 'L' or 'O' or '0' or '1').ToArray());
+    /// <summary>A typed code as the relay takes it: 6 to 12 of A-Z and 2-9 (relay/src/index.js). 0 and 1 become the letters they look like,
+    /// for the host and the friends alike.</summary>
+    internal static string Clean(string code) => new string(code.ToUpperInvariant().Replace('0', 'O').Replace('1', 'I').Where(c => c is >= 'A' and <= 'Z' or >= '2' and <= '9').Take(12).ToArray());
 
     internal static string HostCode(bool renew = false)
     {

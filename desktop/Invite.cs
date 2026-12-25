@@ -154,6 +154,12 @@ internal static class Invite
         var join = Lobby.Plan(values, "K7Q2MX").Environment!; var host = HostPlan(values, "K7Q2MX").Environment!;
         Console.WriteLine($"join: GNOME_ONLINE={join["GNOME_ONLINE"]}  host: GNOME_ONLINE={host["GNOME_ONLINE"]}");
         if (join["GNOME_ONLINE"] != "join:K7Q2MX" || host["GNOME_ONLINE"] != "host:K7Q2MX") failed++;
+        foreach (var typed in new[] { "K7Q2MX", "k7q 2mx", "GNOME01", "raid-2010", "DARKSHADOWRAGE" })   /* a code typed by the host must work on the relay and in the link */
+        {
+            var code = Online.Mode("host", typed)[5..];
+            var ok = Parse("g-nome://join/" + code) == code && Online.Mode("join", typed) == "join:" + code; if (!ok) failed++;
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")} typed \"{typed}\" -> hosted as {code}");
+        }
         Console.WriteLine(failed == 0 ? "invite links: ok" : $"invite links: {failed} failed");
         return failed == 0 ? 0 : 1;
     }
